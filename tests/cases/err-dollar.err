@@ -1,0 +1,1 @@
+tests/cases/err-dollar.py:1:3: error: invalid character '$'

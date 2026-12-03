@@ -1,0 +1,34 @@
+# minipy: `make` builds ./minipy, `make test` runs the tests.
+CC ?= cc
+CFLAGS ?= -O2 -g
+CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
+
+SRC = src/main.c src/tokenizer.c src/trace.c
+HDR = src/token.h src/tokenizer.h src/trace.h
+
+minipy: $(SRC) $(HDR)
+	$(CC) $(CFLAGS) -o $@ $(SRC)
+
+# The same program built with AddressSanitizer and UBSan, for `make check`.
+minipy-asan: $(SRC) $(HDR)
+	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(SRC)
+
+test: minipy
+	sh tests/run.sh ./minipy
+
+check: test minipy-asan
+	sh tests/run.sh ./minipy-asan
+
+# Not part of `make test`: needs python3 (CPython 3.15) on PATH.
+compare: minipy
+	sh tests/compare-cpython.sh ./minipy
+
+# Rewrite the expected traces from the current build. Review the diff.
+traces: minipy
+	for f in examples/*.py; do ./minipy --trace $$f > tests/traces/$$(basename $$f .py).json || true; done
+
+clean:
+	rm -f minipy minipy-asan
+	rm -rf minipy.dSYM minipy-asan.dSYM
+
+.PHONY: test check compare traces clean

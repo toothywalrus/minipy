@@ -1,0 +1,1 @@
+tests/cases/err-never-closed.py:1:5: error: '(' was never closed

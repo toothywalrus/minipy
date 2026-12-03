@@ -1,0 +1,1 @@
+tests/cases/err-hex.py:1:5: error: hexadecimal, octal and binary literals are not supported

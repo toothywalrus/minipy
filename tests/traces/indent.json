@@ -1,0 +1,266 @@
+{"frames": [
+{"caption": "Line 1 starts at column 0, the same as the top of the stack: no INDENT or DEDENT.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"], "c": "on"}, {"v": ["", "^"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens: none yet"}
+]},
+{"caption": "NAME 'def'. A keyword is still a NAME; the parser tells them apart.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"], "c": "on"}, {"v": ["", "^^^"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def", "c": "new"}]}
+]},
+{"caption": "NAME 'f'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"], "c": "on"}, {"v": ["", "    ^"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f", "c": "new"}]}
+]},
+{"caption": "LPAR '(' opens a bracket. Until it closes, a newline does not end the line.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"], "c": "on"}, {"v": ["", "     ^"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets", "row": [{"t": "(", "c": "new"}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR (", "c": "new"}]}
+]},
+{"caption": "NAME 'n'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"], "c": "on"}, {"v": ["", "      ^"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets", "row": [{"t": "("}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n", "c": "new"}]}
+]},
+{"caption": "RPAR ')' closes the '(' from line 1.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"], "c": "on"}, {"v": ["", "       ^"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets", "row": [{"t": "(", "c": "gone"}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )", "c": "new"}]}
+]},
+{"caption": "COLON ':'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"], "c": "on"}, {"v": ["", "        ^"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :", "c": "new"}]}
+]},
+{"caption": "NEWLINE: the logical line ends here.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"], "c": "on"}, {"v": ["", "         ^"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE", "c": "new"}]}
+]},
+{"caption": "Line 2 starts at column 4, deeper than the top of the stack (0): push 4 and owe one INDENT.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"], "c": "on"}, {"v": ["", "    ^"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4", "c": "new"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "INDENT, the one owed. Its text is the line's leading whitespace.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"], "c": "on"}, {"v": ["", "^^^^"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT", "c": "new"}]}
+]},
+{"caption": "NAME 'if'. A keyword is still a NAME; the parser tells them apart.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"], "c": "on"}, {"v": ["", "    ^^"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if", "c": "new"}]}
+]},
+{"caption": "NAME 'n'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"], "c": "on"}, {"v": ["", "       ^"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n", "c": "new"}]}
+]},
+{"caption": "COLON ':'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"], "c": "on"}, {"v": ["", "        ^"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :", "c": "new"}]}
+]},
+{"caption": "NEWLINE: the logical line ends here.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"], "c": "on"}, {"v": ["", "         ^"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE", "c": "new"}]}
+]},
+{"caption": "Line 3 starts at column 8, deeper than the top of the stack (4): push 8 and owe one INDENT.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"], "c": "on"}, {"v": ["", "        ^"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8", "c": "new"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "INDENT, the one owed. Its text is the line's leading whitespace.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"], "c": "on"}, {"v": ["", "^^^^^^^^"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT", "c": "new"}]}
+]},
+{"caption": "NAME 'return'. A keyword is still a NAME; the parser tells them apart.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"], "c": "on"}, {"v": ["", "        ^^^^^^"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return", "c": "new"}]}
+]},
+{"caption": "LSQB '[' opens a bracket. Until it closes, a newline does not end the line.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"], "c": "on"}, {"v": ["", "               ^"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "[", "c": "new"}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB [", "c": "new"}]}
+]},
+{"caption": "NAME 'n'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"], "c": "on"}, {"v": ["", "                ^"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "["}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n", "c": "new"}]}
+]},
+{"caption": "COMMA ','.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"], "c": "on"}, {"v": ["", "                 ^"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "["}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,", "c": "new"}]}
+]},
+{"caption": "A newline inside the '[' from line 3: the logical line goes on. No NEWLINE, and line 4's indentation is not measured.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"], "c": "on"}, {"v": ["", "                  ^"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "["}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}]}
+]},
+{"caption": "NAME 'n'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"], "c": "on"}, {"v": ["", "  ^"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "["}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n", "c": "new"}]}
+]},
+{"caption": "STAR '*'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"], "c": "on"}, {"v": ["", "    ^"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "["}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *", "c": "new"}]}
+]},
+{"caption": "NUMBER '2'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"], "c": "on"}, {"v": ["", "      ^"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "["}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2", "c": "new"}]}
+]},
+{"caption": "RSQB ']' closes the '[' from line 3.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"], "c": "on"}, {"v": ["", "       ^"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "[", "c": "gone"}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]", "c": "new"}]}
+]},
+{"caption": "NEWLINE: the logical line ends here.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"], "c": "on"}, {"v": ["", "        ^"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE", "c": "new"}]}
+]},
+{"caption": "Line 5 holds only a comment: no tokens, and its indentation is not measured.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"], "c": "on"}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "Line 6 is blank: no tokens, and its indentation is not measured.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""], "c": "on"}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "Line 7 starts at column 4: pop 8. The new top, 4, matches: 1 DEDENT owed.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"], "c": "on"}, {"v": ["", "    ^"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8", "c": "gone"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "DEDENT, the last one owed.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"], "c": "on"}, {"v": ["", "    ^"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT", "c": "new"}]}
+]},
+{"caption": "NAME 'if'. A keyword is still a NAME; the parser tells them apart.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"], "c": "on"}, {"v": ["", "    ^^"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if", "c": "new"}]}
+]},
+{"caption": "NAME 'n'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"], "c": "on"}, {"v": ["", "       ^"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n", "c": "new"}]}
+]},
+{"caption": "COLON ':'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"], "c": "on"}, {"v": ["", "        ^"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :", "c": "new"}]}
+]},
+{"caption": "NEWLINE: the logical line ends here.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"], "c": "on"}, {"v": ["", "         ^"]}, {"v": [8, "        return []"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE", "c": "new"}]}
+]},
+{"caption": "Line 8 starts at column 8, deeper than the top of the stack (4): push 8 and owe one INDENT.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"], "c": "on"}, {"v": ["", "        ^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8", "c": "new"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "INDENT, the one owed. Its text is the line's leading whitespace.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"], "c": "on"}, {"v": ["", "^^^^^^^^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT", "c": "new"}]}
+]},
+{"caption": "NAME 'return'. A keyword is still a NAME; the parser tells them apart.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"], "c": "on"}, {"v": ["", "        ^^^^^^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return", "c": "new"}]}
+]},
+{"caption": "LSQB '[' opens a bracket. Until it closes, a newline does not end the line.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"], "c": "on"}, {"v": ["", "               ^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "[", "c": "new"}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB [", "c": "new"}]}
+]},
+{"caption": "RSQB ']' closes the '[' from line 8.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"], "c": "on"}, {"v": ["", "                ^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets", "row": [{"t": "[", "c": "gone"}]},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "RSQB ]", "c": "new"}]}
+]},
+{"caption": "NEWLINE: the logical line ends here.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"], "c": "on"}, {"v": ["", "                 ^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "RSQB ]"}, {"t": "NEWLINE", "c": "new"}]}
+]},
+{"caption": "End of input, which counts as column 0: pop 8 and 4. The new top, 0, matches: 2 DEDENTs owed.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}, {"v": [9, "(end of input)"], "c": "on"}, {"v": ["", "^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "4", "c": "gone"}, {"t": "8", "c": "gone"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "RSQB ]"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "DEDENT. 1 more owed.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}, {"v": [9, "(end of input)"], "c": "on"}, {"v": ["", "^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT", "c": "new"}]}
+]},
+{"caption": "DEDENT, the last one owed.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}, {"v": [9, "(end of input)"], "c": "on"}, {"v": ["", "^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "DEDENT", "c": "new"}]}
+]},
+{"caption": "ENDMARKER: the end of the input.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "def f(n):"]}, {"v": [2, "    if n:"]}, {"v": [3, "        return [n,"]}, {"v": [4, "  n * 2]"]}, {"v": [5, "# only a comment"]}, {"v": [6, ""]}, {"v": [7, "    if n:"]}, {"v": [8, "        return []"]}, {"v": [9, "(end of input)"], "c": "on"}, {"v": ["", "^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME def"}, {"t": "NAME f"}, {"t": "LPAR ("}, {"t": "NAME n"}, {"t": "RPAR )"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "NAME n"}, {"t": "COMMA ,"}, {"t": "NAME n"}, {"t": "STAR *"}, {"t": "NUMBER 2"}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "NAME if"}, {"t": "NAME n"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME return"}, {"t": "LSQB ["}, {"t": "RSQB ]"}, {"t": "NEWLINE"}, {"t": "DEDENT"}, {"t": "DEDENT"}, {"t": "ENDMARKER", "c": "new"}]}
+]}
+]}

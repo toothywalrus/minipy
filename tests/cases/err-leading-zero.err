@@ -1,0 +1,1 @@
+tests/cases/err-leading-zero.py:1:5: error: leading zeros in decimal integer literals are not permitted

@@ -1,0 +1,80 @@
+{"frames": [
+{"caption": "Line 1 starts at column 0, the same as the top of the stack: no INDENT or DEDENT.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"], "c": "on"}, {"v": ["", "^"]}, {"v": [2, "        a = 1"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens: none yet"}
+]},
+{"caption": "NAME 'if'. A keyword is still a NAME; the parser tells them apart.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"], "c": "on"}, {"v": ["", "^^"]}, {"v": [2, "        a = 1"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if", "c": "new"}]}
+]},
+{"caption": "NAME 'x'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"], "c": "on"}, {"v": ["", "   ^"]}, {"v": [2, "        a = 1"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x", "c": "new"}]}
+]},
+{"caption": "COLON ':'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"], "c": "on"}, {"v": ["", "    ^"]}, {"v": [2, "        a = 1"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :", "c": "new"}]}
+]},
+{"caption": "NEWLINE: the logical line ends here.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"], "c": "on"}, {"v": ["", "     ^"]}, {"v": [2, "        a = 1"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE", "c": "new"}]}
+]},
+{"caption": "Line 2 starts at column 8, deeper than the top of the stack (0): push 8 and owe one INDENT.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"]}, {"v": [2, "        a = 1"], "c": "on"}, {"v": ["", "        ^"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "8", "c": "new"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "INDENT, the one owed. Its text is the line's leading whitespace.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"]}, {"v": [2, "        a = 1"], "c": "on"}, {"v": ["", "^^^^^^^^"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT", "c": "new"}]}
+]},
+{"caption": "NAME 'a'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"]}, {"v": [2, "        a = 1"], "c": "on"}, {"v": ["", "        ^"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME a", "c": "new"}]}
+]},
+{"caption": "EQUAL '='.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"]}, {"v": [2, "        a = 1"], "c": "on"}, {"v": ["", "          ^"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME a"}, {"t": "EQUAL =", "c": "new"}]}
+]},
+{"caption": "NUMBER '1'.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"]}, {"v": [2, "        a = 1"], "c": "on"}, {"v": ["", "            ^"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME a"}, {"t": "EQUAL ="}, {"t": "NUMBER 1", "c": "new"}]}
+]},
+{"caption": "NEWLINE: the logical line ends here.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"]}, {"v": [2, "        a = 1"], "c": "on"}, {"v": ["", "             ^"]}, {"v": [3, "    b = 2"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "8"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME a"}, {"t": "EQUAL ="}, {"t": "NUMBER 1"}, {"t": "NEWLINE", "c": "new"}]}
+]},
+{"caption": "Line 3 starts at column 4: pop 8. The new top is 0, and 4 was never pushed.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"]}, {"v": [2, "        a = 1"]}, {"v": [3, "    b = 2"], "c": "on"}, {"v": ["", "    ^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}, {"t": "8", "c": "gone"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME a"}, {"t": "EQUAL ="}, {"t": "NUMBER 1"}, {"t": "NEWLINE"}]}
+]},
+{"caption": "Stop with an error: unindent does not match any outer indentation level.", "blocks": [
+  {"label": "source", "table": {"cols": ["line", "text"], "rows": [{"v": [1, "if x:"]}, {"v": [2, "        a = 1"]}, {"v": [3, "    b = 2"], "c": "on"}, {"v": ["", "    ^"]}]}},
+  {"label": "indentation stack", "row": [{"t": "0"}]},
+  {"label": "open brackets: none"},
+  {"label": "tokens", "row": [{"t": "NAME if"}, {"t": "NAME x"}, {"t": "COLON :"}, {"t": "NEWLINE"}, {"t": "INDENT"}, {"t": "NAME a"}, {"t": "EQUAL ="}, {"t": "NUMBER 1"}, {"t": "NEWLINE"}]}
+]}
+]}

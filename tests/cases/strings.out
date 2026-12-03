@@ -1,0 +1,16 @@
+1,0-1,1:            NAME           's'            
+1,2-1,3:            EQUAL          '='            
+1,4-1,8:            STRING         "'it'"         
+1,8-1,11:           STRING         "'s'"          
+1,12-1,13:          PLUS           '+'            
+1,14-1,26:          STRING         '"say \\"hi\\""'
+1,27-1,28:          PLUS           '+'            
+1,29-1,36:          STRING         "'tab\\t'"     
+1,37-1,38:          PLUS           '+'            
+1,39-1,41:          STRING         '""'           
+1,41-1,42:          NEWLINE        '\n'           
+2,0-2,1:            NAME           't'            
+2,2-2,3:            EQUAL          '='            
+2,4-2,11:           STRING         '"don\'t"'     
+2,11-2,12:          NEWLINE        '\n'           
+3,0-3,0:            ENDMARKER      ''             

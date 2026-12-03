@@ -1,0 +1,1 @@
+tests/cases/err-mismatch.py:1:7: error: closing parenthesis ']' does not match opening parenthesis '('

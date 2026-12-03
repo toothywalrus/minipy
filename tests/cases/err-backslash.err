@@ -1,0 +1,1 @@
+tests/cases/err-backslash.py:1:9: error: line continuation with a backslash is not supported

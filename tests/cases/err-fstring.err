@@ -1,0 +1,1 @@
+tests/cases/err-fstring.py:1:1: error: string prefixes are not supported

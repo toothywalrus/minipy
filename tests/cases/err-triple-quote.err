@@ -1,0 +1,1 @@
+tests/cases/err-triple-quote.py:1:5: error: triple-quoted strings are not supported

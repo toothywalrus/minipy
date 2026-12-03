@@ -1,0 +1,1 @@
+tests/cases/err-unterminated.py:1:5: error: unterminated string literal (detected at line 1)

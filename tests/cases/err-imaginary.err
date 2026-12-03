@@ -1,0 +1,1 @@
+tests/cases/err-imaginary.py:1:5: error: imaginary literals are not supported

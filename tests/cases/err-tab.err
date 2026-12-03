@@ -1,0 +1,1 @@
+tests/cases/err-tab.py:2:1: error: tabs in indentation are not supported
