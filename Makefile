@@ -23,6 +23,10 @@ check: test minipy-asan
 compare: minipy
 	sh tests/compare-cpython.sh ./minipy
 
+# Random snippets through minipy and CPython; also needs python3.
+fuzz: minipy
+	for seed in 1 2 3; do python3 tests/fuzz-cpython.py ./minipy $$seed 4000 || exit 1; done
+
 # Rewrite the expected traces from the current build. Review the diff.
 traces: minipy
 	for f in examples/*.py; do ./minipy --trace $$f > tests/traces/$$(basename $$f .py).json || true; done
@@ -31,4 +35,4 @@ clean:
 	rm -f minipy minipy-asan
 	rm -rf minipy.dSYM minipy-asan.dSYM
 
-.PHONY: test check compare traces clean
+.PHONY: test check compare fuzz traces clean

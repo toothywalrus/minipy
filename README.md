@@ -11,11 +11,15 @@ At `lesson-01` minipy has only a tokenizer.
 ## Build and test
 
 ```sh
-make            # builds ./minipy; any C11 compiler, warnings are errors
+make            # builds ./minipy with -std=c11, warnings are errors
 make test       # runs tests/run.sh
 make check      # the tests again, under AddressSanitizer and UBSan
 make compare    # minipy's tokens against CPython's; needs python3 on PATH
+make fuzz       # random snippets through both; needs python3 too
 ```
+
+The code is C11 plus a GCC/Clang format attribute that other compilers
+skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 
 ## Use
 
@@ -42,6 +46,9 @@ continuation, triple-quoted strings, string prefixes (`f`, `r`, `b`, ...),
 hexadecimal/octal/binary literals, underscores in numbers, imaginary
 literals, non-ASCII names.
 
+minipy reads `\r\n` line endings as `\n`. CPython keeps them: its
+`NEWLINE` token's text is `'\r\n'`, one column wider.
+
 Errors are printed as `FILE:LINE:COLUMN: error: MESSAGE`, with the column
 counted from 1, and minipy exits with status 1.
 
@@ -53,6 +60,7 @@ counted from 1, and minipy exits with status 1.
 `examples/NAME.py`. The expected files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
-columns in bytes and CPython in characters.
+columns in bytes and CPython in characters, and `crlf.py`, for the line
+endings. `make fuzz` checks 12,000 random snippets the same way.
 
 `make traces` rewrites the expected traces after a change; review the diff.

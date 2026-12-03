@@ -65,8 +65,15 @@ static Token error_token(const Tokenizer *t)
                     t->error_line, t->error_col, t->error_line, t->error_col };
 }
 
+/* Lets GCC and Clang check fail_at's format string; plain C11 otherwise. */
+#if defined(__GNUC__)
+#define PRINTF_LIKE(fmt, args) __attribute__((format(printf, fmt, args)))
+#else
+#define PRINTF_LIKE(fmt, args)
+#endif
+
 /* Record the first error and return ERRORTOKEN; col is 0-based. */
-__attribute__((format(printf, 4, 5)))
+PRINTF_LIKE(4, 5)
 static Token fail_at(Tokenizer *t, int line, int col, const char *fmt, ...)
 {
     va_list ap;
