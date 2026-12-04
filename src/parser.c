@@ -868,11 +868,11 @@ static Stmt *built(Parser *p, Stmt *s)
     return s;
 }
 
-/* Consume a NEWLINE, INDENT or DEDENT. */
+/* Consume a NEWLINE, INDENT or DEDENT (the trace sees it first). */
 static void layout(Parser *p)
 {
-    Token t = advance(p);
-    step(p, (PStep){ .kind = PSTEP_LAYOUT, .token = t });
+    step(p, (PStep){ .kind = PSTEP_LAYOUT, .token = p->tok });
+    advance(p);
 }
 
 /* A statement from start to the end of the last token consumed. */
@@ -1199,7 +1199,13 @@ static Stmt *if_stmt(Parser *p)
     if (!block(p, elif ? "'elif' statement" : "'if' statement", start.line, &body))
         return NULL;
     if (at_keyword(p, "elif")) {
+        /* Each elif is an If inside the one before, built by a recursive
+           call: count them, like nested operators, to keep the C stack
+           (and ast_dump's) within bounds. */
+        if (++p->elifs > MAX_PARSE_DEPTH)
+            return error_at(p, p->tok.line, p->tok.col, "too many 'elif' clauses");
         Stmt *inner = if_stmt(p);
+        p->elifs--;
         if (!inner)
             return NULL;
         orelse.n = 1;

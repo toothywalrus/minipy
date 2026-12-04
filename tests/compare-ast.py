@@ -5,8 +5,9 @@
 For a file both accept, `minipy --ast` must print what
 ast.dump(ast.parse(source), indent=2) prints, and `minipy --ast-attrs` what
 the same call prints with include_attributes=True. For a file either one
-rejects, the script prints both errors: minipy's, and CPython's from
-compile(). Needs python3 on PATH; written against CPython 3.15.2.
+rejects, the script prints both errors: minipy's, and the SyntaxError
+that ast.parse() raises. Needs python3 on PATH; written against CPython
+3.15.2.
 """
 import ast
 import glob

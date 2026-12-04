@@ -12,7 +12,7 @@
 #include "ast.h"
 #include "tokenizer.h"
 
-#define MAX_PARSE_DEPTH 1000    /* nested operators, before giving up */
+#define MAX_PARSE_DEPTH 1000    /* nested operators or elifs, before giving up */
 
 /* What the parser just did, for --trace-expr and --trace-stmt. */
 typedef enum {
@@ -51,7 +51,8 @@ struct Parser {
     int tokens_read;        /* how many, for the traces */
     int end_line, end_col;  /* where the last token consumed ends */
     Arena *arena;
-    int depth;
+    int depth;              /* nested expression calls */
+    int elifs;              /* nested elif clauses */
 
     const char *error;      /* set once; parsing stops */
     char error_buf[200];

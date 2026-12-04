@@ -1,0 +1,1 @@
+tests/parse/err-elif-chain.py:2003:1: error: too many 'elif' clauses

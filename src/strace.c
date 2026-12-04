@@ -220,6 +220,7 @@ static const char *top(const STrace *tr)
 static bool caption(char *buf, size_t size, STrace *tr, const Parser *p, const PStep *s)
 {
     char text[64];
+    int cur = p->tokens_read - 1 - (p->has_ahead ? 1 : 0);
     switch (s->kind) {
     case PSTEP_RULE:
         if (strcmp(s->rule, "file") == 0)
@@ -253,6 +254,9 @@ static bool caption(char *buf, size_t size, STrace *tr, const Parser *p, const P
             snprintf(buf, size, "INDENT: this line is indented deeper than the one before. "
                      "The block begins here, where C would have '{'. block() calls "
                      "statement() until a DEDENT.");
+        else if (cur > 0 && tr->tokens[cur - 1].type == TOK_DEDENT)
+            snprintf(buf, size, "Another DEDENT before the same line: it went back more than "
+                     "one level, so the enclosing block ends too.");
         else
             snprintf(buf, size, "DEDENT: the indentation goes back one level. The block ends "
                      "here, where C would have '}'. block() returns its statements.");
