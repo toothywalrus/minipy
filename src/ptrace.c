@@ -308,6 +308,9 @@ static void caption(char *buf, size_t size, PTrace *tr, const Parser *p, const P
     case PSTEP_ERROR:
         snprintf(buf, size, "Stop with an error: %s.", p->error);
         break;
+    default:
+        buf[0] = '\0';
+        break;
     }
 }
 
@@ -317,6 +320,8 @@ void ptrace_step(void *ctx, const Parser *p, const PStep *s)
     FILE *out = tr->out;
     char cap[512];
 
+    if (s->kind >= PSTEP_RULE)          /* statements: --trace-stmt's */
+        return;
     if (s->kind == PSTEP_RETURN) {      /* shown by the LOOK before it */
         tr->ncalls--;
         return;

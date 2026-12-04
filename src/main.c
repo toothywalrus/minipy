@@ -1,6 +1,6 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 2 it tokenizes and parses expressions:
+ * At lesson 3 it tokenizes and parses statements and expressions:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
  *   minipy --trace file.py        the tokenizer's steps as JSON
@@ -8,6 +8,7 @@
  *   minipy --ast-attrs file.py    the same with positions, as
  *                                 ast.dump(indent=2, include_attributes=True)
  *   minipy --trace-expr file.py   the expression parser's steps as JSON
+ *   minipy --trace-stmt file.py   the statement parser's steps as JSON
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 
 #include "parser.h"
 #include "ptrace.h"
+#include "strace.h"
 #include "tokenizer.h"
 #include "trace.h"
 
@@ -111,7 +113,8 @@ static int usage(void)
           "       minipy --ast FILE.py\n"
           "       minipy --ast-attrs FILE.py\n"
           "       minipy --trace-expr FILE.py\n"
-          "This is minipy at lesson 2: it tokenizes and parses expressions.\n", stderr);
+          "       minipy --trace-stmt FILE.py\n"
+          "This is minipy at lesson 3: it tokenizes and parses statements.\n", stderr);
     return 2;
 }
 
@@ -143,26 +146,34 @@ static int tokenize(const char *path, char *src, int len, bool implicit_newline,
     return t.error ? 1 : 0;
 }
 
-/* --ast, --ast-attrs and --trace-expr: the parser. */
+/* --ast, --ast-attrs, --trace-expr and --trace-stmt: the parser. */
 static int parse(const char *path, char *src, int len, bool implicit_newline,
                  const char *mode)
 {
     Tokenizer t;
     Parser p;
     Arena arena;
-    PTrace tr;
-    bool trace = strcmp(mode, "--trace-expr") == 0;
+    PTrace ptr;
+    STrace str;
+    bool trace_expr = strcmp(mode, "--trace-expr") == 0;
+    bool trace_stmt = strcmp(mode, "--trace-stmt") == 0;
     arena_init(&arena);
     tokenizer_init(&t, src, len, implicit_newline);
     parser_init(&p, &t, &arena);
-    if (trace) {
-        ptrace_begin(&tr, stdout, src, len, implicit_newline);
+    if (trace_expr) {
+        ptrace_begin(&ptr, stdout, src, len, implicit_newline);
         p.hook = ptrace_step;
-        p.hook_ctx = &tr;
+        p.hook_ctx = &ptr;
+    } else if (trace_stmt) {
+        strace_begin(&str, stdout, src, len, implicit_newline);
+        p.hook = strace_step;
+        p.hook_ctx = &str;
     }
     Module *m = parse_module(&p);
-    if (trace)
-        ptrace_end(&tr);
+    if (trace_expr)
+        ptrace_end(&ptr);
+    else if (trace_stmt)
+        strace_end(&str);
     else if (m)
         ast_dump(stdout, m, strcmp(mode, "--ast-attrs") == 0);
     fflush(stdout);
@@ -180,7 +191,7 @@ int main(int argc, char **argv)
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
-                  strcmp(mode, "--trace-expr") == 0;
+                  strcmp(mode, "--trace-expr") == 0 || strcmp(mode, "--trace-stmt") == 0;
     if (!tokens && !trace && !parser)
         return usage();
 

@@ -71,13 +71,28 @@ struct Keyword {
 typedef struct Stmt Stmt;
 typedef struct { int n; Stmt **items; } StmtList;
 
-typedef enum { Expr_kind } StmtKind;
+/* def f(a, b=1): a parameter, and the parameter list. defaults holds the
+   default values of the last parameters, as in CPython. */
+typedef struct { const char *arg; Pos pos; } Arg;
+typedef struct { int n; Arg **items; } ArgList;
+typedef struct { ArgList args; ExprList defaults; } Arguments;
+
+typedef enum {
+    FunctionDef_kind, Return_kind, Assign_kind, AugAssign_kind, While_kind,
+    If_kind, Expr_kind, Pass_kind, Break_kind, Continue_kind
+} StmtKind;
 
 struct Stmt {
     StmtKind kind;
     union {
+        struct { const char *name; Arguments *args; StmtList body; } FunctionDef;
+        struct { Expr *value; } Return;                     /* value may be NULL */
+        struct { ExprList targets; Expr *value; } Assign;   /* a = b = value */
+        struct { Expr *target; Operator op; Expr *value; } AugAssign;
+        struct { Expr *test; StmtList body, orelse; } While;
+        struct { Expr *test; StmtList body, orelse; } If;   /* elif: an If in orelse */
         struct { Expr *value; } Expr;
-    } v;
+    } v;                                    /* Pass, Break, Continue: nothing */
     Pos pos;
 };
 
@@ -87,6 +102,7 @@ const char *operator_name(Operator op);         /* "Add" */
 const char *unary_operator_name(UnaryOperator op);
 const char *cmp_operator_name(CmpOperator op);
 const char *expr_kind_name(ExprKind kind);      /* "BinOp" */
+const char *stmt_kind_name(StmtKind kind);      /* "If" */
 
 /* Print the tree as Python's ast.dump(tree, indent=2) prints it, and with
    attributes set, as ast.dump(tree, indent=2, include_attributes=True). */

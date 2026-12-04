@@ -30,7 +30,13 @@ static const char *const expr_names[] = {
 const char *operator_name(Operator op) { return operator_names[op]; }
 const char *unary_operator_name(UnaryOperator op) { return unary_names[op]; }
 const char *cmp_operator_name(CmpOperator op) { return cmp_names[op]; }
+static const char *const stmt_names[] = {
+    "FunctionDef", "Return", "Assign", "AugAssign", "While", "If", "Expr",
+    "Pass", "Break", "Continue",
+};
+
 const char *expr_kind_name(ExprKind kind) { return expr_names[kind]; }
+const char *stmt_kind_name(StmtKind kind) { return stmt_names[kind]; }
 
 /* ------------------------------------------------------------ strings */
 
@@ -336,27 +342,84 @@ static char *format_expr(const Expr *e, int level, bool *simple, int attributes)
     return finish(&nd, expr_kind_name(e->kind), simple);
 }
 
+static char *format_stmt(const Stmt *s, int level, int attributes);
+
+static void stmt_list(Node *nd, const char *name, StmtList l)
+{
+    char **items = alloc_items(l.n);
+    for (int i = 0; i < l.n; i++)
+        items[i] = format_stmt(l.items[i], item_level(nd), nd->attributes);
+    list_of(nd, name, items, l.n);
+}
+
+/* arguments(args=[arg(arg='a'), ...], defaults=[...]). An arguments node
+   has no position; each arg has one. */
+static char *format_arguments(const Arguments *a, int level, bool *simple, int attributes)
+{
+    Node nd = { .level = level + 1, .attributes = attributes };
+    char **items = alloc_items(a->args.n);
+    for (int i = 0; i < a->args.n; i++) {
+        const Arg *arg = a->args.items[i];
+        Node an = { .level = item_level(&nd) + 1, .attributes = attributes };
+        bool s;
+        field(&an, "arg", str_repr(arg->arg, (int)strlen(arg->arg)), true);
+        position(&an, arg->pos);
+        items[i] = finish(&an, "arg", &s);
+    }
+    list_of(&nd, "args", items, a->args.n);
+    expr_list(&nd, "defaults", a->defaults);
+    return finish(&nd, "arguments", simple);
+}
+
 static char *format_stmt(const Stmt *s, int level, int attributes)
 {
     Node nd = { .level = level + 1, .attributes = attributes };
     bool simple;
     switch (s->kind) {
+    case FunctionDef_kind: {
+        field(&nd, "name", str_repr(s->v.FunctionDef.name, (int)strlen(s->v.FunctionDef.name)), true);
+        char *args = format_arguments(s->v.FunctionDef.args, nd.level, &simple, attributes);
+        field(&nd, "args", args, simple);
+        stmt_list(&nd, "body", s->v.FunctionDef.body);
+        break;
+    }
+    case Return_kind:
+        child(&nd, "value", s->v.Return.value);
+        break;
+    case Assign_kind:
+        expr_list(&nd, "targets", s->v.Assign.targets);
+        child(&nd, "value", s->v.Assign.value);
+        break;
+    case AugAssign_kind:
+        child(&nd, "target", s->v.AugAssign.target);
+        empty_node(&nd, "op", operator_name(s->v.AugAssign.op));
+        child(&nd, "value", s->v.AugAssign.value);
+        break;
+    case While_kind:
+        child(&nd, "test", s->v.While.test);
+        stmt_list(&nd, "body", s->v.While.body);
+        stmt_list(&nd, "orelse", s->v.While.orelse);
+        break;
+    case If_kind:
+        child(&nd, "test", s->v.If.test);
+        stmt_list(&nd, "body", s->v.If.body);
+        stmt_list(&nd, "orelse", s->v.If.orelse);
+        break;
     case Expr_kind:
         child(&nd, "value", s->v.Expr.value);
-        position(&nd, s->pos);
-        return finish(&nd, "Expr", &simple);
+        break;
+    case Pass_kind: case Break_kind: case Continue_kind:
+        break;
     }
-    return NULL;
+    position(&nd, s->pos);
+    return finish(&nd, stmt_kind_name(s->kind), &simple);
 }
 
 void ast_dump(FILE *out, const Module *m, int attributes)
 {
     Node nd = { .level = 1, .attributes = attributes };
     bool simple;
-    char **items = alloc_items(m->body.n);
-    for (int i = 0; i < m->body.n; i++)
-        items[i] = format_stmt(m->body.items[i], item_level(&nd), attributes);
-    list_of(&nd, "body", items, m->body.n);
+    stmt_list(&nd, "body", m->body);
     char *s = finish(&nd, "Module", &simple);
     fputs(s, out);
     fputc('\n', out);

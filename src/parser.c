@@ -51,6 +51,19 @@ static void *error_at(Parser *p, int line, int col, const char *fmt, ...)
     return NULL;
 }
 
+/* The length of a source line, without its newline. */
+static int line_length(const Parser *p, int line)
+{
+    const char *s = p->t->src, *end = p->t->end;
+    for (int i = 1; i < line && s < end; s++)
+        if (*s == '\n')
+            i++;
+    const char *e = s;
+    while (e < end && *e != '\n')
+        e++;
+    return (int)(e - s);
+}
+
 /* A token from the tokenizer. If it is an error, the tokenizer's error
    becomes the parser's, except for a stray character such as $, which
    CPython's tokenizer passes on and its parser rejects as invalid syntax. */
@@ -58,9 +71,13 @@ static Token read_token(Parser *p)
 {
     Token tok = next_token(p->t);
     p->last = tok;
+    p->tokens_read++;
     if (tok.type == TOK_ERRORTOKEN && !p->error) {
         if (p->t->error_kind == TOKERR_CHAR)
             error_at(p, p->t->error_line, p->t->error_col, "invalid syntax");
+        else if (p->t->error_kind == TOKERR_DEDENT)     /* at the end of the line, */
+            error_at(p, p->t->error_line,               /* as CPython's parser does */
+                     line_length(p, p->t->error_line), "%s", p->t->error);
         else
             error_at(p, p->t->error_line, p->t->error_col, "%s", p->t->error);
     }
@@ -71,8 +88,10 @@ static Token read_token(Parser *p)
 static Token advance(Parser *p)
 {
     Token old = p->tok;
-    p->end_line = old.end_line;
-    p->end_col = old.end_col;
+    if (old.type != TOK_NEWLINE && old.type != TOK_INDENT && old.type != TOK_DEDENT) {
+        p->end_line = old.end_line;     /* as CPython, where a node ends */
+        p->end_col = old.end_col;       /* (pegen.c, _PyPegen_get_last_nonnwhitespace_token) */
+    }
     if (p->has_ahead) {
         p->tok = p->ahead;
         p->has_ahead = false;
@@ -113,6 +132,24 @@ static bool accept(Parser *p, TokenType type)
     return true;
 }
 
+/* The 0-based column at which CPython reports an error at token t. INDENT,
+   DEDENT and ENDMARKER have no column in CPython's parser; an error there
+   is placed where its tokenizer stopped (pegen_errors.c,
+   _PyPegen_raise_error): after the indentation, or at the end of the
+   input, after the last line. */
+static void token_location(const Parser *p, const Token *t, int *line, int *col)
+{
+    *line = t->line;
+    *col = t->col;
+    bool at_end = t->start >= p->t->end;
+    if ((t->type == TOK_ENDMARKER || (t->type == TOK_DEDENT && at_end)) && t->line > 1) {
+        *line = t->line - 1;
+        *col = line_length(p, *line);
+    } else if (t->type == TOK_INDENT || t->type == TOK_DEDENT) {
+        *col = t->end_col - 1;
+    }
+}
+
 /* Where CPython reports a syntax error it has no better message for: at
    the furthest token the parser has read (pegen.c, _PyPegen_run_parser),
    which for minipy is the current token or the one peek() read after it.
@@ -121,10 +158,11 @@ static void *syntax_error(Parser *p)
 {
     if (p->error)
         return NULL;
-    Token t = p->last;
-    if (t.type == TOK_INDENT)
-        return error_at(p, t.line, t.end_col - 1, "unexpected indent");
-    return error_at(p, t.line, t.col, "invalid syntax");
+    int line, col;
+    token_location(p, &p->last, &line, &col);
+    if (p->last.type == TOK_INDENT)
+        return error_at(p, line, col, "unexpected indent");
+    return error_at(p, line, col, "invalid syntax");
 }
 
 static void *unsupported(Parser *p, const Token *t, const char *what)
@@ -812,6 +850,32 @@ static Expr *star_expressions(Parser *p)
 
 /* -------------------------------------------------------- statements */
 
+/* For --trace-stmt: a statement function starts or ends, a statement is
+   built. */
+static void rule(Parser *p, const char *name)
+{
+    step(p, (PStep){ .kind = PSTEP_RULE, .rule = name });
+}
+
+static void rule_end(Parser *p, const char *name)
+{
+    step(p, (PStep){ .kind = PSTEP_RULE_END, .rule = name });
+}
+
+static Stmt *built(Parser *p, Stmt *s)
+{
+    step(p, (PStep){ .kind = PSTEP_STMT, .stmt = s });
+    return s;
+}
+
+/* Consume a NEWLINE, INDENT or DEDENT. */
+static void layout(Parser *p)
+{
+    Token t = advance(p);
+    step(p, (PStep){ .kind = PSTEP_LAYOUT, .token = t });
+}
+
+/* A statement from start to the end of the last token consumed. */
 static Stmt *new_stmt(Parser *p, StmtKind kind, Token start)
 {
     Stmt *s = arena_alloc(p->arena, sizeof *s);
@@ -820,18 +884,460 @@ static Stmt *new_stmt(Parser *p, StmtKind kind, Token start)
     return s;
 }
 
-/* At lesson 2 a statement is an expression on a line of its own. */
-static Stmt *statement(Parser *p)
+static StmtList vec_stmts(Parser *p, Vec *v)
+{
+    StmtList l = { v->n, NULL };
+    if (v->n) {
+        l.items = arena_alloc(p->arena, sizeof *l.items * (size_t)v->n);
+        memcpy(l.items, v->items, sizeof *l.items * (size_t)v->n);
+    }
+    free(v->items);
+    *v = (Vec){ 0 };
+    return l;
+}
+
+/* An error at token t, placed as CPython places it. */
+PRINTF_LIKE(3, 4)
+static void *error_at_token(Parser *p, const Token *t, const char *fmt, ...)
+{
+    char msg[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    int line, col;
+    token_location(p, t, &line, &col);
+    return error_at(p, line, col, "%s", msg);
+}
+
+/* A token the grammar insists on, like the ':' after else: if it is not
+   there, "expected ':'" at whatever is (CPython's &&':' in the grammar,
+   pegen.c, _PyPegen_expect_forced_token). */
+static bool forced(Parser *p, TokenType type)
+{
+    if (accept(p, type))
+        return true;
+    error_at_token(p, &p->tok, "expected '%s'", token_text(type));
+    return false;
+}
+
+/* The ':' that ends an if, elif or while header. If the line ends instead,
+   "expected ':'" at the NEWLINE (CPython's invalid_if_stmt). */
+static bool header_colon(Parser *p)
+{
+    if (accept(p, TOK_COLON))
+        return true;
+    if (at(p, TOK_NEWLINE) && !p->has_ahead)
+        error_at_token(p, &p->tok, "expected ':'");
+    else
+        syntax_error(p);
+    return false;
+}
+
+/* What CPython calls an expression in its messages about assignment
+   (action_helpers.c, _PyPegen_get_expr_name). */
+static const char *expr_name(const Expr *e)
+{
+    switch (e->kind) {
+    case Attribute_kind: return "attribute";
+    case Subscript_kind: return "subscript";
+    case Name_kind: return "name";
+    case List_kind: return "list";
+    case Tuple_kind: return "tuple";
+    case Call_kind: return "function call";
+    case BoolOp_kind: case BinOp_kind: case UnaryOp_kind: return "expression";
+    case Dict_kind: return "dict literal";
+    case Set_kind: return "set display";
+    case Compare_kind: return "comparison";
+    case IfExp_kind: return "conditional expression";
+    case Constant_kind:
+        switch (e->v.Constant.kind) {
+        case CONST_NONE: return "None";
+        case CONST_TRUE: return "True";
+        case CONST_FALSE: return "False";
+        case CONST_ELLIPSIS: return "ellipsis";
+        default: return "literal";
+        }
+    case Slice_kind:
+        break;
+    }
+    return "expression";
+}
+
+/* The first part of a target that cannot be assigned to, or NULL. A name,
+   an attribute and a subscript can be; a tuple or list can be if all its
+   elements can (action_helpers.c, _PyPegen_get_invalid_target). */
+static Expr *invalid_target(Expr *e)
+{
+    switch (e->kind) {
+    case Name_kind: case Attribute_kind: case Subscript_kind:
+        return NULL;
+    case List_kind: case Tuple_kind: {
+        ExprList l = e->kind == List_kind ? e->v.List.elts : e->v.Tuple.elts;
+        for (int i = 0; i < l.n; i++) {
+            Expr *bad = invalid_target(l.items[i]);
+            if (bad)
+                return bad;
+        }
+        return NULL;
+    }
+    default:
+        return e;
+    }
+}
+
+/* Mark a valid target as assigned to: ctx=Store(), down into tuples and
+   lists. The parts inside an attribute or subscript stay Load: in
+   a.b = 1, a is read. */
+static void set_store(Expr *e)
+{
+    switch (e->kind) {
+    case Name_kind: e->v.Name.ctx = Store; break;
+    case Attribute_kind: e->v.Attribute.ctx = Store; break;
+    case Subscript_kind: e->v.Subscript.ctx = Store; break;
+    case List_kind:
+        e->v.List.ctx = Store;
+        for (int i = 0; i < e->v.List.elts.n; i++)
+            set_store(e->v.List.elts.items[i]);
+        break;
+    case Tuple_kind:
+        e->v.Tuple.ctx = Store;
+        for (int i = 0; i < e->v.Tuple.elts.n; i++)
+            set_store(e->v.Tuple.elts.items[i]);
+        break;
+    default:
+        break;
+    }
+}
+
+/* assignment: (target '=')+ star_expressions. Each target was parsed as an
+   expression, because the parser cannot know it is a target until it sees
+   the '='. Then it is checked and marked Store. */
+static Stmt *assignment(Parser *p, Token start, Expr *first)
+{
+    Vec targets = { 0 };
+    Expr *e = first;
+    while (at(p, TOK_EQUAL)) {
+        Expr *bad = invalid_target(e);
+        if (bad) {
+            free(targets.items);
+            return error_at(p, bad->pos.lineno, bad->pos.col_offset,
+                            "cannot assign to %s", expr_name(bad));
+        }
+        set_store(e);
+        vec_push(&targets, e);
+        advance(p);
+        e = star_expressions(p);
+        if (!e) {
+            free(targets.items);
+            return NULL;
+        }
+    }
+    Stmt *s = new_stmt(p, Assign_kind, start);
+    s->v.Assign.targets = vec_exprs(p, &targets);
+    s->v.Assign.value = e;
+    return s;
+}
+
+static const struct { TokenType tok; Operator op; } aug_ops[] = {
+    { TOK_PLUSEQUAL, Add }, { TOK_MINEQUAL, Sub }, { TOK_STAREQUAL, Mult },
+    { TOK_ATEQUAL, MatMult }, { TOK_SLASHEQUAL, Div }, { TOK_PERCENTEQUAL, Mod },
+    { TOK_AMPEREQUAL, BitAnd }, { TOK_VBAREQUAL, BitOr }, { TOK_CIRCUMFLEXEQUAL, BitXor },
+    { TOK_LEFTSHIFTEQUAL, LShift }, { TOK_RIGHTSHIFTEQUAL, RShift },
+    { TOK_DOUBLESTAREQUAL, Pow }, { TOK_DOUBLESLASHEQUAL, FloorDiv },
+};
+
+/* x += 1: one target, and only a name, attribute or subscript. */
+static Stmt *aug_assignment(Parser *p, Token start, Expr *target, Operator op)
+{
+    if (target->kind != Name_kind && target->kind != Attribute_kind &&
+        target->kind != Subscript_kind)
+        return error_at(p, target->pos.lineno, target->pos.col_offset,
+                        "'%s' is an illegal expression for augmented assignment",
+                        expr_name(target));
+    set_store(target);
+    advance(p);
+    Expr *value = star_expressions(p);
+    if (!value)
+        return NULL;
+    Stmt *s = new_stmt(p, AugAssign_kind, start);
+    s->v.AugAssign.target = target;
+    s->v.AugAssign.op = op;
+    s->v.AugAssign.value = value;
+    return s;
+}
+
+static const char *const unsupported_simple[] = {
+    "del", "global", "nonlocal", "import", "from", "raise", "assert", NULL
+};
+static const char *const unsupported_compound[] = {
+    "for", "with", "try", "class", "async", NULL
+};
+
+static bool reject_statement(Parser *p, const char *const *keywords)
+{
+    for (int i = 0; keywords[i]; i++)
+        if (at_keyword(p, keywords[i])) {
+            char what[40];
+            snprintf(what, sizeof what, "'%s' statements are", keywords[i]);
+            unsupported(p, &p->tok, what);
+            return true;
+        }
+    return false;
+}
+
+/* simple_stmt: pass | break | continue | 'return' [star_expressions]
+              | assignment | augmented assignment | star_expressions */
+static Stmt *simple_stmt(Parser *p)
 {
     Token start = p->tok;
+    if (at_keyword(p, "pass") || at_keyword(p, "break") || at_keyword(p, "continue")) {
+        StmtKind kind = at_keyword(p, "pass") ? Pass_kind
+                      : at_keyword(p, "break") ? Break_kind : Continue_kind;
+        advance(p);
+        return new_stmt(p, kind, start);
+    }
+    if (at_keyword(p, "return")) {
+        advance(p);
+        Expr *value = NULL;
+        if (starts_expression(p) && !(value = star_expressions(p)))
+            return NULL;
+        Stmt *s = new_stmt(p, Return_kind, start);
+        s->v.Return.value = value;
+        return s;
+    }
+    if (reject_statement(p, unsupported_simple))
+        return NULL;
+
     Expr *e = star_expressions(p);
     if (!e)
         return NULL;
+    if (at(p, TOK_EQUAL))
+        return assignment(p, start, e);
+    for (size_t i = 0; i < sizeof aug_ops / sizeof aug_ops[0]; i++)
+        if (at(p, aug_ops[i].tok))
+            return aug_assignment(p, start, e, aug_ops[i].op);
+    if (at(p, TOK_COLON))
+        return unsupported(p, &p->tok, "annotations are");
     Stmt *s = new_stmt(p, Expr_kind, start);
     s->v.Expr.value = e;
-    if (!expect(p, TOK_NEWLINE))
-        return NULL;
     return s;
+}
+
+/* simple_stmts: simple_stmt (';' simple_stmt)* [';'] NEWLINE */
+static bool simple_stmts(Parser *p, Vec *out)
+{
+    rule(p, "simple_stmts");
+    for (;;) {
+        Stmt *s = simple_stmt(p);
+        if (!s)
+            return false;
+        vec_push(out, built(p, s));
+        if (!accept(p, TOK_SEMI) || at(p, TOK_NEWLINE))
+            break;
+    }
+    if (!at(p, TOK_NEWLINE)) {
+        syntax_error(p);
+        return false;
+    }
+    layout(p);
+    rule_end(p, "simple_stmts");
+    return true;
+}
+
+static bool statement(Parser *p, Vec *out);
+
+/* block: NEWLINE INDENT statement+ DEDENT | simple_stmts
+   The INDENT and the DEDENT stand where C has { and }. after names the
+   statement the block belongs to, for the error when it is missing. */
+static bool block(Parser *p, const char *after, int line, StmtList *out)
+{
+    rule(p, "block");
+    Vec body = { 0 };
+    if (at(p, TOK_NEWLINE)) {
+        layout(p);
+        if (!at(p, TOK_INDENT)) {
+            error_at_token(p, &p->tok, "expected an indented block after %s on line %d",
+                           after, line);
+            return false;
+        }
+        layout(p);
+        while (!at(p, TOK_DEDENT))
+            if (!statement(p, &body)) {
+                free(body.items);
+                return false;
+            }
+        layout(p);
+    } else if (!simple_stmts(p, &body)) {
+        free(body.items);
+        return false;
+    }
+    *out = vec_stmts(p, &body);
+    rule_end(p, "block");
+    return true;
+}
+
+/* else_block: 'else' &&':' block */
+static bool else_block(Parser *p, StmtList *out)
+{
+    Token kw = advance(p);
+    return forced(p, TOK_COLON) && block(p, "'else' statement", kw.line, out);
+}
+
+/* if_stmt: 'if' expression ':' block (elif_stmt | [else_block])
+   elif_stmt is the same rule with 'elif': its If goes in orelse. */
+static Stmt *if_stmt(Parser *p)
+{
+    bool elif = at_keyword(p, "elif");
+    const char *name = elif ? "elif_stmt" : "if_stmt";
+    rule(p, name);
+    Token start = advance(p);
+    Expr *test = expression(p);
+    if (!test || !header_colon(p))
+        return NULL;
+    StmtList body, orelse = { 0, NULL };
+    if (!block(p, elif ? "'elif' statement" : "'if' statement", start.line, &body))
+        return NULL;
+    if (at_keyword(p, "elif")) {
+        Stmt *inner = if_stmt(p);
+        if (!inner)
+            return NULL;
+        orelse.n = 1;
+        orelse.items = arena_alloc(p->arena, sizeof *orelse.items);
+        orelse.items[0] = inner;
+    } else if (at_keyword(p, "else") && !else_block(p, &orelse)) {
+        return NULL;
+    }
+    Stmt *s = new_stmt(p, If_kind, start);
+    s->v.If.test = test;
+    s->v.If.body = body;
+    s->v.If.orelse = orelse;
+    built(p, s);
+    rule_end(p, name);
+    return s;
+}
+
+/* while_stmt: 'while' expression ':' block [else_block] */
+static Stmt *while_stmt(Parser *p)
+{
+    rule(p, "while_stmt");
+    Token start = advance(p);
+    Expr *test = expression(p);
+    if (!test || !header_colon(p))
+        return NULL;
+    StmtList body, orelse = { 0, NULL };
+    if (!block(p, "'while' statement", start.line, &body))
+        return NULL;
+    if (at_keyword(p, "else") && !else_block(p, &orelse))
+        return NULL;
+    Stmt *s = new_stmt(p, While_kind, start);
+    s->v.While.test = test;
+    s->v.While.body = body;
+    s->v.While.orelse = orelse;
+    built(p, s);
+    rule_end(p, "while_stmt");
+    return s;
+}
+
+/* parameters: NAME ['=' expression] (',' NAME ['=' expression])* [','],
+   and once one has a default, all that follow must. */
+static Arguments *parameters(Parser *p)
+{
+    Vec args = { 0 }, defaults = { 0 };
+    while (!at(p, TOK_RPAR)) {
+        if (at(p, TOK_STAR) || at(p, TOK_DOUBLESTAR) || at(p, TOK_SLASH)) {
+            unsupported(p, &p->tok, "'*', '**' and '/' in parameters are");
+            goto fail;
+        }
+        if (!at(p, TOK_NAME) || token_is_keyword(&p->tok)) {
+            syntax_error(p);
+            goto fail;
+        }
+        Token name = advance(p);
+        if (at(p, TOK_COLON)) {
+            unsupported(p, &p->tok, "annotations are");
+            goto fail;
+        }
+        Arg *a = arena_alloc(p->arena, sizeof *a);
+        a->arg = arena_strndup(p->arena, name.start, (size_t)name.len);
+        a->pos = (Pos){ name.line, name.col, name.end_line, name.end_col };
+        if (accept(p, TOK_EQUAL)) {
+            Expr *d = expression(p);
+            if (!d)
+                goto fail;
+            vec_push(&defaults, d);
+        } else if (defaults.n) {
+            error_at(p, name.line, name.col,
+                     "parameter without a default follows parameter with a default");
+            goto fail;
+        }
+        vec_push(&args, a);
+        if (!accept(p, TOK_COMMA))
+            break;
+    }
+    Arguments *r = arena_alloc(p->arena, sizeof *r);
+    r->args.n = args.n;
+    if (args.n) {
+        r->args.items = arena_alloc(p->arena, sizeof *r->args.items * (size_t)args.n);
+        memcpy(r->args.items, args.items, sizeof *r->args.items * (size_t)args.n);
+    }
+    free(args.items);
+    r->defaults = vec_exprs(p, &defaults);
+    return r;
+fail:
+    free(args.items);
+    free(defaults.items);
+    return NULL;
+}
+
+/* function_def: 'def' NAME &&'(' [parameters] ')' &&':' block */
+static Stmt *function_def(Parser *p)
+{
+    rule(p, "function_def");
+    Token start = advance(p);
+    if (!at(p, TOK_NAME) || token_is_keyword(&p->tok))
+        return syntax_error(p);
+    Token name = advance(p);
+    if (!forced(p, TOK_LPAR))
+        return NULL;
+    Arguments *args = parameters(p);
+    if (!args || !expect(p, TOK_RPAR))
+        return NULL;
+    if (at(p, TOK_RARROW))
+        return unsupported(p, &p->tok, "return annotations are");
+    StmtList body;
+    if (!forced(p, TOK_COLON) || !block(p, "function definition", start.line, &body))
+        return NULL;
+    Stmt *s = new_stmt(p, FunctionDef_kind, start);
+    s->v.FunctionDef.name = arena_strndup(p->arena, name.start, (size_t)name.len);
+    s->v.FunctionDef.args = args;
+    s->v.FunctionDef.body = body;
+    built(p, s);
+    rule_end(p, "function_def");
+    return s;
+}
+
+/* statement: compound_stmt | simple_stmts. Adds what it parsed to out:
+   one compound statement, or the simple statements of one line. */
+static bool statement(Parser *p, Vec *out)
+{
+    Stmt *s;
+    if (at_keyword(p, "def"))
+        s = function_def(p);
+    else if (at_keyword(p, "if"))
+        s = if_stmt(p);
+    else if (at_keyword(p, "while"))
+        s = while_stmt(p);
+    else if (at(p, TOK_AT))
+        s = unsupported(p, &p->tok, "decorators are");
+    else if (reject_statement(p, unsupported_compound))
+        s = NULL;
+    else
+        return simple_stmts(p, out);
+    if (!s)
+        return false;
+    vec_push(out, s);
+    return true;
 }
 
 /* After a syntax error CPython reads the rest of the input, and an error
@@ -859,21 +1365,16 @@ Module *parse_module(Parser *p)
     Module *m = arena_alloc(p->arena, sizeof *m);
     Vec body = { 0 };
     p->tok = read_token(p);
-    while (!p->error && !at(p, TOK_ENDMARKER)) {
-        Stmt *s = statement(p);
-        if (s)
-            vec_push(&body, s);
-    }
+    step(p, (PStep){ .kind = PSTEP_RULE, .rule = "file" });
+    while (!p->error && !at(p, TOK_ENDMARKER))
+        if (!statement(p, &body))
+            break;
     if (p->error) {
         free(body.items);
         check_rest_of_input(p);
         return NULL;
     }
-    m->body.n = body.n;
-    if (body.n) {
-        m->body.items = arena_alloc(p->arena, sizeof(Stmt *) * (size_t)body.n);
-        memcpy(m->body.items, body.items, sizeof(Stmt *) * (size_t)body.n);
-    }
-    free(body.items);
+    m->body = vec_stmts(p, &body);
+    step(p, (PStep){ .kind = PSTEP_RULE_END, .rule = "file" });
     return m;
 }

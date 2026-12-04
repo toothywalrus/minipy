@@ -29,7 +29,8 @@ typedef struct Tokenizer Tokenizer;
 typedef enum {
     TOKERR_SYNTAX,      /* an error in the source, like an unterminated string */
     TOKERR_UNCLOSED,    /* the input ended inside a bracket */
-    TOKERR_CHAR         /* a printable character that is no token, like $ */
+    TOKERR_CHAR,        /* a printable character that is no token, like $ */
+    TOKERR_DEDENT       /* a dedent to a column that matches no outer level */
 } TokError;
 
 typedef struct {
@@ -43,6 +44,7 @@ typedef struct {
 typedef void (*StepHook)(void *ctx, const Tokenizer *t, const Step *step);
 
 struct Tokenizer {
+    const char *src;            /* the first byte of the source */
     const char *cur;            /* next byte to read */
     const char *end;            /* the NUL after the last byte */
     const char *line_start;     /* first byte of the current line */

@@ -1,0 +1,70 @@
+Module(
+  body=[
+    Assign(
+      targets=[
+        Name(id='a', ctx=Store()),
+        Name(id='b', ctx=Store())],
+      value=Constant(value=1)),
+    Assign(
+      targets=[
+        Tuple(
+          elts=[
+            Name(id='x', ctx=Store()),
+            Name(id='y', ctx=Store())],
+          ctx=Store())],
+      value=Tuple(
+        elts=[
+          Name(id='y'),
+          Name(id='x')])),
+    Assign(
+      targets=[
+        Attribute(
+          value=Name(id='obj'),
+          attr='attr',
+          ctx=Store()),
+        Subscript(
+          value=Name(id='d'),
+          slice=Name(id='k'),
+          ctx=Store()),
+        List(
+          elts=[
+            Name(id='p', ctx=Store()),
+            Name(id='q', ctx=Store())],
+          ctx=Store())],
+      value=Constant(value=2)),
+    Assign(
+      targets=[
+        Name(id='a', ctx=Store())],
+      value=Constant(value=1)),
+    Assign(
+      targets=[
+        Tuple(ctx=Store())],
+      value=List()),
+    AugAssign(
+      target=Name(id='n', ctx=Store()),
+      op=Add(),
+      value=Constant(value=1)),
+    AugAssign(
+      target=Attribute(
+        value=Name(id='s'),
+        attr='total',
+        ctx=Store()),
+      op=Mult(),
+      value=Name(id='n')),
+    AugAssign(
+      target=Subscript(
+        value=Name(id='t'),
+        slice=Name(id='i'),
+        ctx=Store()),
+      op=Pow(),
+      value=Constant(value=2)),
+    Assign(
+      targets=[
+        Name(id='x', ctx=Store())],
+      value=Tuple(
+        elts=[
+          Constant(value=1),
+          Constant(value=2)])),
+    Pass(),
+    Expr(
+      value=Name(id='x'))])

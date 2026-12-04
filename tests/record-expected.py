@@ -3,17 +3,17 @@
     python3 tests/record-expected.py ./minipy
 
 tests/parse/NAME.ast and NAME.err from `minipy --ast`, and every
-tests/traces/NAME.json from `minipy --trace` (or NAME.expr.json from
-`--trace-expr`) on examples/NAME.py. A NAME.err left over from an input
-that no longer fails is reported, not removed. Review the diff before
-committing.
+tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
+`--trace-expr`, NAME.stmt.json from `--trace-stmt`) on examples/NAME.py.
+A NAME.err left over from an input that no longer fails is reported, not
+removed. Review the diff before committing.
 """
 import glob
 import os
 import subprocess
 import sys
 
-MODES = {".expr": "--trace-expr"}
+MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt"}
 
 
 def main():

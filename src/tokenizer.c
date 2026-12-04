@@ -40,7 +40,7 @@ bool token_is_keyword(const Token *tok)
 void tokenizer_init(Tokenizer *t, const char *src, int len, bool implicit_newline)
 {
     memset(t, 0, sizeof *t);
-    t->cur = t->line_start = src;
+    t->src = t->cur = t->line_start = src;
     t->end = src + len;
     t->line = 1;
     t->at_line_start = true;
@@ -158,6 +158,7 @@ static bool indentation(Tokenizer *t)
     if (col != t->indents[t->depth]) {
         fail_at(t, t->line, col,
                 "unindent does not match any outer indentation level");
+        t->error_kind = TOKERR_DEDENT;
         return false;
     }
     return true;

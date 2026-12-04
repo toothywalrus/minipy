@@ -12,8 +12,9 @@
 #   NAME.err   as above
 #
 # Then the traces: tests/traces/NAME.json is the expected output of
-# `minipy --trace examples/NAME.py`, and tests/traces/NAME.expr.json that
-# of `minipy --trace-expr examples/NAME.py`.
+# `minipy --trace examples/NAME.py`, tests/traces/NAME.expr.json that of
+# `minipy --trace-expr examples/NAME.py`, and NAME.stmt.json that of
+# `minipy --trace-stmt examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -56,6 +57,7 @@ for t in tests/traces/*.json; do
     name=$(basename "$t" .json)
     case $name in
         *.expr) mode=--trace-expr; name=${name%.expr} ;;
+        *.stmt) mode=--trace-stmt; name=${name%.stmt} ;;
         *) mode=--trace ;;
     esac
     "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null

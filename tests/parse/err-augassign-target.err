@@ -1,0 +1,1 @@
+tests/parse/err-augassign-target.py:1:1: error: 'tuple' is an illegal expression for augmented assignment

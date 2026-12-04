@@ -1,0 +1,1 @@
+tests/parse/err-for.py:1:1: error: 'for' statements are not supported
