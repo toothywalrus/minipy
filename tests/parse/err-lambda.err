@@ -1,0 +1,1 @@
+tests/parse/err-lambda.py:1:1: error: lambda is not supported

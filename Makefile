@@ -3,8 +3,10 @@ CC ?= cc
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
 
-SRC = src/main.c src/tokenizer.c src/trace.c
-HDR = src/token.h src/tokenizer.h src/trace.h
+SRC = src/main.c src/tokenizer.c src/trace.c src/arena.c src/ast.c src/literal.c \
+      src/parser.c src/ptrace.c
+HDR = src/token.h src/tokenizer.h src/trace.h src/arena.h src/ast.h src/literal.h \
+      src/parser.h src/ptrace.h
 
 minipy: $(SRC) $(HDR)
 	$(CC) $(CFLAGS) -o $@ $(SRC)
@@ -23,16 +25,25 @@ check: test minipy-asan
 compare: minipy
 	sh tests/compare-cpython.sh ./minipy
 
+# minipy's syntax trees against CPython's ast.dump(); also needs python3.
+compare-ast: minipy
+	python3 tests/compare-ast.py ./minipy
+
 # Random snippets through minipy and CPython; also needs python3.
 fuzz: minipy
 	for seed in 1 2 3; do python3 tests/fuzz-cpython.py ./minipy $$seed 4000 || exit 1; done
 
-# Rewrite the expected traces from the current build. Review the diff.
-traces: minipy
-	for f in examples/*.py; do ./minipy --trace $$f > tests/traces/$$(basename $$f .py).json || true; done
+# Random expressions and token soup through both parsers.
+fuzz-ast: minipy
+	for seed in 1 2 3; do python3 tests/fuzz-ast.py ./minipy $$seed 1000 || exit 1; done
+
+# Rewrite the expected parser outputs (tests/parse) and the traces
+# (tests/traces) from the current build. Review the diff.
+expected: minipy
+	python3 tests/record-expected.py ./minipy
 
 clean:
 	rm -f minipy minipy-asan
 	rm -rf minipy.dSYM minipy-asan.dSYM
 
-.PHONY: test check compare fuzz traces clean
+.PHONY: test check compare compare-ast fuzz fuzz-ast expected clean

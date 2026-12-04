@@ -1,14 +1,20 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * Lesson 1 has only the tokenizer:
- *   minipy --tokens file.py   one token per line, in the format of
- *                             `python3 -m tokenize -e`
- *   minipy --trace file.py    the tokenizer's steps as JSON
+ * At lesson 2 it tokenizes and parses expressions:
+ *   minipy --tokens file.py       one token per line, in the format of
+ *                                 `python3 -m tokenize -e`
+ *   minipy --trace file.py        the tokenizer's steps as JSON
+ *   minipy --ast file.py          the syntax tree, as ast.dump(indent=2)
+ *   minipy --ast-attrs file.py    the same with positions, as
+ *                                 ast.dump(indent=2, include_attributes=True)
+ *   minipy --trace-expr file.py   the expression parser's steps as JSON
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "parser.h"
+#include "ptrace.h"
 #include "tokenizer.h"
 #include "trace.h"
 
@@ -102,26 +108,16 @@ static int usage(void)
 {
     fputs("usage: minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
-          "This is minipy at lesson 1: it only tokenizes.\n", stderr);
+          "       minipy --ast FILE.py\n"
+          "       minipy --ast-attrs FILE.py\n"
+          "       minipy --trace-expr FILE.py\n"
+          "This is minipy at lesson 2: it tokenizes and parses expressions.\n", stderr);
     return 2;
 }
 
-int main(int argc, char **argv)
+/* --tokens and --trace: the tokenizer alone. */
+static int tokenize(const char *path, char *src, int len, bool implicit_newline, bool trace)
 {
-    if (argc != 3)
-        return usage();
-    bool tokens = strcmp(argv[1], "--tokens") == 0;
-    bool trace = strcmp(argv[1], "--trace") == 0;
-    if (!tokens && !trace)
-        return usage();
-
-    const char *path = argv[2];
-    int len;
-    bool implicit_newline;
-    char *src = read_source(path, &len, &implicit_newline);
-    if (!src)
-        return 1;
-
     Tokenizer t;
     Trace tr;
     tokenizer_init(&t, src, len, implicit_newline);
@@ -130,22 +126,72 @@ int main(int argc, char **argv)
         t.hook = trace_step;
         t.hook_ctx = &tr;
     }
-
     for (;;) {
         Token tok = next_token(&t);
         if (tok.type == TOK_ERRORTOKEN)
             break;
-        if (tokens)
+        if (!trace)
             print_token(&tok);
         if (tok.type == TOK_ENDMARKER)
             break;
     }
-
     if (trace)
         trace_end(&tr);
     fflush(stdout);
     if (t.error)
         fprintf(stderr, "%s:%d:%d: error: %s\n", path, t.error_line, t.error_col + 1, t.error);
-    free(src);
     return t.error ? 1 : 0;
+}
+
+/* --ast, --ast-attrs and --trace-expr: the parser. */
+static int parse(const char *path, char *src, int len, bool implicit_newline,
+                 const char *mode)
+{
+    Tokenizer t;
+    Parser p;
+    Arena arena;
+    PTrace tr;
+    bool trace = strcmp(mode, "--trace-expr") == 0;
+    arena_init(&arena);
+    tokenizer_init(&t, src, len, implicit_newline);
+    parser_init(&p, &t, &arena);
+    if (trace) {
+        ptrace_begin(&tr, stdout, src, len, implicit_newline);
+        p.hook = ptrace_step;
+        p.hook_ctx = &tr;
+    }
+    Module *m = parse_module(&p);
+    if (trace)
+        ptrace_end(&tr);
+    else if (m)
+        ast_dump(stdout, m, strcmp(mode, "--ast-attrs") == 0);
+    fflush(stdout);
+    if (p.error)
+        fprintf(stderr, "%s:%d:%d: error: %s\n", path, p.error_line, p.error_col + 1, p.error);
+    arena_free(&arena);
+    return p.error ? 1 : 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 3)
+        return usage();
+    const char *mode = argv[1];
+    bool tokens = strcmp(mode, "--tokens") == 0;
+    bool trace = strcmp(mode, "--trace") == 0;
+    bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
+                  strcmp(mode, "--trace-expr") == 0;
+    if (!tokens && !trace && !parser)
+        return usage();
+
+    const char *path = argv[2];
+    int len;
+    bool implicit_newline;
+    char *src = read_source(path, &len, &implicit_newline);
+    if (!src)
+        return 1;
+    int status = parser ? parse(path, src, len, implicit_newline, mode)
+                        : tokenize(path, src, len, implicit_newline, trace);
+    free(src);
+    return status;
 }

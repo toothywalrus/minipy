@@ -24,6 +24,14 @@ typedef enum {
 
 typedef struct Tokenizer Tokenizer;
 
+/* What kind of error stopped the tokenizer, for the parser, which reports
+   the three kinds differently (as CPython does). */
+typedef enum {
+    TOKERR_SYNTAX,      /* an error in the source, like an unterminated string */
+    TOKERR_UNCLOSED,    /* the input ended inside a bracket */
+    TOKERR_CHAR         /* a printable character that is no token, like $ */
+} TokError;
+
 typedef struct {
     StepKind kind;
     Token token;        /* STEP_TOKEN */
@@ -53,6 +61,7 @@ struct Tokenizer {
     const char *error;          /* set once; then every token is ERRORTOKEN */
     char error_buf[160];
     int error_line, error_col;
+    TokError error_kind;
 
     StepHook hook;              /* optional, for --trace */
     void *hook_ctx;
@@ -62,5 +71,8 @@ struct Tokenizer {
    it. implicit_newline says whether that '\n' was added to the file. */
 void tokenizer_init(Tokenizer *t, const char *src, int len, bool implicit_newline);
 Token next_token(Tokenizer *t);
+
+/* Whether a NAME token is one of Python's 35 keywords, like `if`. */
+bool token_is_keyword(const Token *tok);
 
 #endif

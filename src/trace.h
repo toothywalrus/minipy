@@ -25,4 +25,7 @@ void trace_begin(Trace *tr, FILE *out, const char *src, int len);
 void trace_step(void *ctx, const Tokenizer *t, const Step *step);
 void trace_end(Trace *tr);
 
+/* A JSON string literal for len bytes of s; ptrace.c uses it too. */
+void json_str(FILE *out, const char *s, int len);
+
 #endif

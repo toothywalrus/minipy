@@ -6,7 +6,14 @@
 #   NAME.err   expected stderr; when it exists minipy must exit with 1,
 #              otherwise with 0 and print nothing on stderr
 #
-# and `minipy --trace` on every examples/NAME.py against tests/traces/NAME.json.
+# Then tests/parse/NAME.py the same way with `minipy --ast`:
+#
+#   NAME.ast   expected stdout of `minipy --ast NAME.py`
+#   NAME.err   as above
+#
+# Then the traces: tests/traces/NAME.json is the expected output of
+# `minipy --trace examples/NAME.py`, and tests/traces/NAME.expr.json that
+# of `minipy --trace-expr examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -24,26 +31,35 @@ check() {   # name, what, expected file, actual file
     return 1
 }
 
-for f in tests/cases/*.py; do
-    base=${f%.py}
-    "$MINIPY" --tokens "$f" > "$tmp/out" 2> "$tmp/err"
-    status=$?
-    ok=1
-    check "$f" stdout "$base.out" "$tmp/out" || ok=0
-    if [ -f "$base.err" ]; then
-        check "$f" stderr "$base.err" "$tmp/err" || ok=0
-        [ "$status" -eq 1 ] || { echo "FAIL $f: exit status $status, expected 1"; ok=0; }
-    else
-        check "$f" stderr /dev/null "$tmp/err" || ok=0
-        [ "$status" -eq 0 ] || { echo "FAIL $f: exit status $status, expected 0"; ok=0; }
-    fi
-    if [ "$ok" -eq 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); fi
-done
+run_cases() {   # mode, directory, extension of the expected stdout
+    for f in "$2"/*.py; do
+        base=${f%.py}
+        "$MINIPY" "$1" "$f" > "$tmp/out" 2> "$tmp/err"
+        status=$?
+        ok=1
+        check "$f" stdout "$base.$3" "$tmp/out" || ok=0
+        if [ -f "$base.err" ]; then
+            check "$f" stderr "$base.err" "$tmp/err" || ok=0
+            [ "$status" -eq 1 ] || { echo "FAIL $f: exit status $status, expected 1"; ok=0; }
+        else
+            check "$f" stderr /dev/null "$tmp/err" || ok=0
+            [ "$status" -eq 0 ] || { echo "FAIL $f: exit status $status, expected 0"; ok=0; }
+        fi
+        if [ "$ok" -eq 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); fi
+    done
+}
 
-for f in examples/*.py; do
-    name=$(basename "$f" .py)
-    "$MINIPY" --trace "$f" > "$tmp/trace" 2> /dev/null
-    if check "$f" trace "tests/traces/$name.json" "$tmp/trace"; then
+run_cases --tokens tests/cases out
+run_cases --ast tests/parse ast
+
+for t in tests/traces/*.json; do
+    name=$(basename "$t" .json)
+    case $name in
+        *.expr) mode=--trace-expr; name=${name%.expr} ;;
+        *) mode=--trace ;;
+    esac
+    "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null
+    if check "examples/$name.py" "$mode" "$t" "$tmp/trace"; then
         pass=$((pass + 1))
     else
         fail=$((fail + 1))

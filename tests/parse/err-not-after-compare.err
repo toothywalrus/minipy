@@ -1,0 +1,1 @@
+tests/parse/err-not-after-compare.py:1:6: error: invalid syntax

@@ -47,7 +47,7 @@ void trace_end(Trace *tr)
 
 /* ---------------------------------------------------------------- JSON */
 
-static void json_str(FILE *out, const char *s, int len)
+void json_str(FILE *out, const char *s, int len)
 {
     fputc('"', out);
     for (int i = 0; i < len; i++) {
@@ -81,21 +81,6 @@ static void cell(FILE *out, bool *first, const char *text, int len, const char *
 }
 
 /* --------------------------------------------------------------- frame */
-
-static bool is_keyword(const Token *tok)
-{
-    static const char *const kw[] = {
-        "False", "None", "True", "and", "as", "assert", "async", "await",
-        "break", "class", "continue", "def", "del", "elif", "else", "except",
-        "finally", "for", "from", "global", "if", "import", "in", "is",
-        "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
-        "while", "with", "yield",
-    };
-    for (size_t i = 0; i < sizeof kw / sizeof kw[0]; i++)
-        if ((int)strlen(kw[i]) == tok->len && memcmp(kw[i], tok->start, (size_t)tok->len) == 0)
-            return true;
-    return false;
-}
 
 static bool line_has_comment(const Trace *tr, int line)
 {
@@ -136,7 +121,7 @@ static void caption(char *buf, size_t size, const Trace *tr, const Tokenizer *t,
         else if (tok->type == TOK_RPAR || tok->type == TOK_RSQB || tok->type == TOK_RBRACE)
             snprintf(buf, size, "%s '%.*s' closes the '%c' from line %d.", token_name(tok->type),
                      tok->len, tok->start, t->brackets[t->nesting], t->bracket_line[t->nesting]);
-        else if (tok->type == TOK_NAME && is_keyword(tok))
+        else if (token_is_keyword(tok))
             snprintf(buf, size, "NAME '%.*s'. A keyword is still a NAME; the parser tells them apart.",
                      tok->len, tok->start);
         else

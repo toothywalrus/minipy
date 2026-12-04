@@ -20,6 +20,23 @@ static const char *const texts[] = { TOKEN_TYPES(AS_TEXT) };
 const char *token_name(TokenType type) { return names[type]; }
 const char *token_text(TokenType type) { return texts[type]; }
 
+bool token_is_keyword(const Token *tok)
+{
+    static const char *const kw[] = {
+        "False", "None", "True", "and", "as", "assert", "async", "await",
+        "break", "class", "continue", "def", "del", "elif", "else", "except",
+        "finally", "for", "from", "global", "if", "import", "in", "is",
+        "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
+        "while", "with", "yield",
+    };
+    if (tok->type != TOK_NAME)
+        return false;
+    for (size_t i = 0; i < sizeof kw / sizeof kw[0]; i++)
+        if ((int)strlen(kw[i]) == tok->len && memcmp(kw[i], tok->start, (size_t)tok->len) == 0)
+            return true;
+    return false;
+}
+
 void tokenizer_init(Tokenizer *t, const char *src, int len, bool implicit_newline)
 {
     memset(t, 0, sizeof *t);
@@ -203,8 +220,9 @@ static Token number(Tokenizer *t)
         const char *q = p + 1;
         if (*q == '+' || *q == '-')
             q++;
-        if (!is_digit(*q))
-            return fail_at(t, t->line, col, "invalid decimal literal");
+        if (!is_digit(*q))      /* at the sign, or else the last digit */
+            return fail_at(t, t->line, column(t, q > p + 1 ? q - 1 : p - 1),
+                           "invalid decimal literal");
         is_float = true;
         while (is_digit(*q))
             q++;
@@ -215,7 +233,8 @@ static Token number(Tokenizer *t)
             return fail_at(t, t->line, col, "imaginary literals are not supported");
         if (*p == '_' && is_digit(p[-1]))
             return fail_at(t, t->line, col, "underscores in numbers are not supported");
-        return fail_at(t, t->line, col, "invalid decimal literal");
+        /* CPython points at the number's last character. */
+        return fail_at(t, t->line, column(t, p - 1), "invalid decimal literal");
     }
     if (!is_float && start[0] == '0')
         for (const char *d = start; d < p; d++)
@@ -282,8 +301,11 @@ static Token operator(Tokenizer *t)
         if (c >= 0x80)
             return fail_at(t, t->line, col,
                            "non-ASCII characters outside strings and comments are not supported");
-        if (c > ' ' && c < 0x7f)
-            return fail_at(t, t->line, col, "invalid character '%c'", c);
+        if (c > ' ' && c < 0x7f) {
+            fail_at(t, t->line, col, "invalid character '%c'", c);
+            t->error_kind = TOKERR_CHAR;
+            return error_token(t);
+        }
         return fail_at(t, t->line, col, "invalid character (byte 0x%02x)", c);
     }
 
@@ -352,8 +374,10 @@ Token next_token(Tokenizer *t)
     if (t->cur >= t->end) {
         if (t->nesting > 0) {
             int i = t->nesting - 1;
-            return fail_at(t, t->bracket_line[i], t->bracket_col[i],
-                           "'%c' was never closed", t->brackets[i]);
+            fail_at(t, t->bracket_line[i], t->bracket_col[i],
+                    "'%c' was never closed", t->brackets[i]);
+            t->error_kind = TOKERR_UNCLOSED;
+            return error_token(t);
         }
         return emit(t, make(t, TOK_ENDMARKER, t->cur, t->cur));
     }

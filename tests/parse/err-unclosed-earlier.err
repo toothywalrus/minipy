@@ -1,0 +1,1 @@
+tests/parse/err-unclosed-earlier.py:1:1: error: '(' was never closed

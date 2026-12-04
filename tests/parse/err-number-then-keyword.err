@@ -1,0 +1,1 @@
+tests/parse/err-number-then-keyword.py:1:1: error: invalid decimal literal

@@ -1,3 +1,4 @@
 minipy
 minipy-asan
 *.dSYM/
+__pycache__/

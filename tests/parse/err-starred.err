@@ -1,0 +1,1 @@
+tests/parse/err-starred.py:1:3: error: unpacking with * and ** is not supported
