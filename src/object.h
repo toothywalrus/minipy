@@ -40,8 +40,8 @@ typedef enum { CMP_LT, CMP_LE, CMP_EQ, CMP_NE, CMP_GT, CMP_GE } CmpOp;
 typedef Object *(*RichCmpFunc)(Object *a, Object *b, CmpOp op);
 
 /* The number slots, as in CPython's PyNumberMethods, minus the ones
-   minipy has no use for yet: divmod, abs, int, float, index, true
-   division, matrix multiplication and the in-place versions. */
+   minipy has no use for yet: divmod, abs, int, float, index, matrix
+   multiplication and the in-place versions. */
 typedef struct {
     BinaryFunc nb_add;
     BinaryFunc nb_subtract;
@@ -58,6 +58,7 @@ typedef struct {
     BinaryFunc nb_xor;
     BinaryFunc nb_or;
     BinaryFunc nb_floor_divide;
+    BinaryFunc nb_true_divide;
 } NumberMethods;
 
 /* What every type provides. A NULL slot is filled from base_type by
@@ -68,19 +69,44 @@ struct TypeObject {
     const char *name;
     TypeObject *base_type;      /* CPython's tp_base; NULL: no base */
     void (*dealloc)(Object *self);                  /* refcnt reached 0 */
-    int (*repr)(Object *self, char *buf, size_t size);  /* like snprintf */
+    int (*repr)(Object *self, char *buf, size_t size);  /* like snprintf;
+                                   -1 with an error set and buf "" if it fails */
     NumberMethods *as_number;   /* NULL: no number slots at all */
     RichCmpFunc richcompare;
     bool ready;
 };
 
-/* An int: the header, then the value. Still 64 bits until lesson 8. */
+/* An int of any size: the header, then its absolute value as an array of
+   30-bit digits, least significant first, in base 2**30, as in CPython's
+   default build. Each digit is kept in 32 bits, so that two of them
+   multiplied, plus a carry, fit in 64 (twodigits). size counts the digits
+   in use and carries the sign: -2 is a negative int of two digits, and 0
+   is zero, with no digit in use. CPython kept the sign in its size the
+   same way until 3.11; 3.12 moved it to the low bits of lv_tag.
+
+   The array is declared with one digit, as CPython declares ob_digit, and
+   int_alloc() allocates as many as the value needs. The top digit in use
+   is never 0: int_normalize() drops leading zero digits. */
+typedef uint32_t digit;
+typedef uint64_t twodigits;
+#define INT_SHIFT 30
+#define INT_BASE ((digit)1 << INT_SHIFT)
+#define INT_MASK ((digit)(INT_BASE - 1))
+
 typedef struct {
     Object base;
-    int64_t value;
+    int64_t size;
+    digit digits[1];
 } IntObject;
 
-extern TypeObject Type_Type, Int_Type, Bool_Type, NoneType_Type, NotImplementedType_Type;
+/* A float: the header, then a C double, as CPython's PyFloatObject. */
+typedef struct {
+    Object base;
+    double value;
+} FloatObject;
+
+extern TypeObject Type_Type, Int_Type, Bool_Type, Float_Type, NoneType_Type,
+    NotImplementedType_Type;
 
 /* The static objects: made by the C compiler, never freed. True and False
    are ints whose type is bool, as in CPython. */
@@ -95,6 +121,21 @@ extern IntObject True_Object, False_Object;
 void objects_init(void);
 
 Object *int_new(int64_t value);         /* a new reference */
+Object *float_new(double value);        /* a new reference */
+
+/* The int whose decimal digits are s[0..len), or NULL with an error set:
+   a ValueError past 4300 digits, CPython's default limit. */
+Object *int_from_decimal(const char *s, int len);
+
+/* The int as a C double, rounded to nearest; false with an OverflowError
+   set if it is too large. */
+bool int_as_double(const Object *o, double *out);
+
+/* Compare the int n with a finite double f exactly: -1, 0 or 1. */
+int int_compare_double(const Object *n, double f);
+
+/* The int's value if it fits in an int64_t; false if not. */
+bool int_as_int64(const Object *o, int64_t *out);
 Object *bool_from(bool b);              /* a new reference to True or False */
 
 static inline Object *incref(Object *o)
@@ -127,10 +168,19 @@ static inline bool is_int(const Object *o)
     return type_is_subtype(o->type, &Int_Type);
 }
 
-static inline int64_t int_value(const Object *o)
+static inline bool is_float(const Object *o)
 {
-    return ((const IntObject *)o)->value;
+    return o->type == &Float_Type;
 }
+
+static inline double float_value(const Object *o)
+{
+    return ((const FloatObject *)o)->value;
+}
+
+/* Python's repr() of o in a new malloc()ed string, or NULL with an error
+   set. */
+char *object_repr_alloc(Object *o);
 
 /* The operators. slot is offsetof(NumberMethods, nb_...), and op_name is
    what an error message calls the operator ("+", "+=", "-"). Each returns
@@ -170,6 +220,7 @@ typedef struct {
 } SlotName;
 
 extern const SlotName int_slot_names[];    /* intobject.c */
+extern const SlotName float_slot_names[];  /* floatobject.c */
 
 /* Called after a heap object is made and before one is freed, for the
    heap trace. NULL when nothing is tracing. */
@@ -197,5 +248,30 @@ typedef struct {
 } OpStep;
 
 extern void (*op_hook)(const OpStep *step);
+
+/* What the digit loops of int_from_decimal(), x_add() and int_to_decimal()
+   do, for the --trace-int figure. NULL when nothing is tracing. */
+typedef enum {
+    INT_PARSE_CHUNK,    /* z = z * 10**text_len + chunk: z, nz, text */
+    INT_PARSE_END,      /* the literal's int: z, nz, sign */
+    INT_ADD_START,      /* |a| + |b|, with a the longer: a, na, b, nb */
+    INT_ADD_DIGIT,      /* digit i of z is done, carry is the carry out */
+    INT_ADD_END,        /* z, nz after int_normalize() */
+    INT_DEC_DIGIT,      /* digit i of a was folded into z, the result in
+                           base 10**9 so far */
+    INT_DEC_END         /* the decimal text: text */
+} IntStepKind;
+
+typedef struct {
+    IntStepKind kind;
+    const digit *a, *b, *z;
+    int64_t na, nb, nz, i;
+    twodigits carry;
+    int sign;
+    const char *text;
+    int text_len;
+} IntStep;
+
+extern void (*int_hook)(const IntStep *step);
 
 #endif

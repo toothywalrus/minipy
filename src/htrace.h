@@ -17,7 +17,8 @@
 typedef struct {
     Object *o;                  /* compared, never read once freed */
     int id;                     /* int #1, #2... in the order they were made */
-    int64_t value;
+    const char *tname;          /* its type's name, kept for once it is freed */
+    char value[48];             /* its repr when made, cut short if long */
     int64_t shown;              /* its count in the frame before, -1 if new */
     bool freed;                 /* freed since the frame before */
 } HObj;
@@ -27,7 +28,7 @@ typedef struct {
     const char *src;
     HObj objs[HTRACE_OBJS];
     int nobjs, made;
-    int64_t static_shown[7];
+    int64_t static_shown[8];
     const Stmt *stmt;           /* the statement running */
     const char *changed;        /* the variable stored in this step */
     char printed[200];          /* what print() wrote last */

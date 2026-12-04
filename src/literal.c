@@ -184,6 +184,10 @@ char *str_repr(const char *s, int len)
    at least one after the point. */
 void float_repr(char *buf, size_t size, double x)
 {
+    if (isnan(x)) {
+        snprintf(buf, size, "nan");
+        return;
+    }
     if (isinf(x)) {
         snprintf(buf, size, x > 0 ? "inf" : "-inf");
         return;
@@ -192,26 +196,41 @@ void float_repr(char *buf, size_t size, double x)
         snprintf(buf, size, signbit(x) ? "-0.0" : "0.0");
         return;
     }
+    /* For each number of significant digits from 1, the nearest decimal
+       of that length, printed by C; the first that strtod() reads back as
+       x wins. If the nearest does not, its neighbour on x's side still
+       can, and Python's repr takes that one: the shortest string that
+       reads back, not the shortest correctly rounded one. The value is
+       mant * 10**exp10. */
+    bool neg = x < 0;
+    double ax = fabs(x);
     char e[40];
+    unsigned long long mant = 0;
+    int exp10 = 0;
     for (int prec = 1; prec <= 17; prec++) {
-        snprintf(e, sizeof e, "%.*e", prec - 1, x);
-        if (strtod(e, NULL) == x)
+        snprintf(e, sizeof e, "%.*e", prec - 1, ax);
+        const char *p = e;
+        mant = 0;
+        for (; *p != 'e'; p++)
+            if (*p != '.')
+                mant = mant * 10 + (unsigned)(*p - '0');
+        exp10 = atoi(p + 1) - (prec - 1);
+        double back = strtod(e, NULL);
+        if (back == ax)
             break;
+        unsigned long long next = back < ax ? mant + 1 : mant - 1;
+        snprintf(e, sizeof e, "%llue%d", next, exp10);
+        if (strtod(e, NULL) == ax) {
+            mant = next;
+            break;
+        }
     }
-    /* e is "-d.ddde+XX": collect the digits and the exponent. */
     char digits[24];
-    int nd = 0;
-    const char *p = e;
-    bool neg = *p == '-';
-    if (neg)
-        p++;
-    for (; *p != 'e'; p++)
-        if (*p != '.')
-            digits[nd++] = *p;
+    int nd = snprintf(digits, sizeof digits, "%llu", mant);
+    int decpt = nd + exp10;         /* digits before the decimal point */
     while (nd > 1 && digits[nd - 1] == '0')
         nd--;
     digits[nd] = '\0';
-    int decpt = atoi(p + 1) + 1;    /* digits before the decimal point */
 
     char *o = buf;
     char *stop = buf + size;

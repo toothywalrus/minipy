@@ -60,19 +60,9 @@ static bool fail(Eval *ev, Pos pos, const char *fmt, ...)
 
 /* ------------------------------------------------------------ checking */
 
-/* The value of an int literal, from its digits. False if it does not fit. */
-static bool literal_value(const Expr *e, int64_t *out)
-{
-    int64_t v = 0;
-    for (int i = 0; i < e->v.Constant.len; i++) {
-        int d = e->v.Constant.s[i] - '0';
-        if (v > (INT64_MAX - d) / 10)
-            return false;
-        v = v * 10 + d;
-    }
-    *out = v;
-    return true;
-}
+/* CPython refuses an int literal of more than 4300 digits when it
+   compiles, with the message of its int-to-string limit and a hint. */
+#define MAX_LITERAL_DIGITS 4300
 
 /* The functions a program can call. They are not objects yet, so a call
    names one directly, and the name alone is not a value. */
@@ -94,13 +84,10 @@ static bool check_list(Eval *ev, ExprList l)
 
 static bool check_expr(Eval *ev, const Expr *e)
 {
-    int64_t v;
     switch (e->kind) {
     case BoolOp_kind:
         return check_list(ev, e->v.BoolOp.values);
     case BinOp_kind:
-        if (e->v.BinOp.op == Div)
-            return fail(ev, e->pos, "'/' is not supported yet: it makes a float");
         if (e->v.BinOp.op == MatMult)
             return fail(ev, e->pos, "'@' is not supported");
         return check_expr(ev, e->v.BinOp.left) && check_expr(ev, e->v.BinOp.right);
@@ -119,12 +106,15 @@ static bool check_expr(Eval *ev, const Expr *e)
     case Constant_kind:
         switch (e->v.Constant.kind) {
         case CONST_INT:
-            if (!literal_value(e, &v))
-                return fail(ev, e->pos, "this int does not fit in 64 bits");
+            if (e->v.Constant.len > MAX_LITERAL_DIGITS)
+                return fail(ev, e->pos, "Exceeds the limit (%d digits) for integer string "
+                            "conversion: value has %d digits; use "
+                            "sys.set_int_max_str_digits() to increase the limit - Consider "
+                            "hexadecimal for huge integer literals to avoid decimal "
+                            "conversion limits.", MAX_LITERAL_DIGITS, e->v.Constant.len);
             return true;
-        case CONST_TRUE: case CONST_FALSE: case CONST_NONE:
+        case CONST_TRUE: case CONST_FALSE: case CONST_NONE: case CONST_FLOAT:
             return true;
-        case CONST_FLOAT: return fail(ev, e->pos, "floats are not supported yet");
         case CONST_STR: return fail(ev, e->pos, "strings are not supported yet");
         case CONST_ELLIPSIS: return fail(ev, e->pos, "'...' is not supported yet");
         }
@@ -190,8 +180,6 @@ static bool check_stmt(Eval *ev, const Stmt *s, int loops)
     case AugAssign_kind:
         if (!check_target(ev, s->v.AugAssign.target))
             return false;
-        if (s->v.AugAssign.op == Div)
-            return fail(ev, s->pos, "'/=' is not supported yet: it makes a float");
         if (s->v.AugAssign.op == MatMult)
             return fail(ev, s->pos, "'@=' is not supported");
         return check_expr(ev, s->v.AugAssign.value);
@@ -264,6 +252,8 @@ static Object *builtin(const char *name)
         return &Int_Type.base;
     if (strcmp(name, "bool") == 0)
         return &Bool_Type.base;
+    if (strcmp(name, "float") == 0)
+        return &Float_Type.base;
     if (strcmp(name, "type") == 0)
         return &Type_Type.base;
     if (strcmp(name, "NotImplemented") == 0)
@@ -290,7 +280,8 @@ static size_t operator_slot(Operator op)
     case BitXor: return NB_SLOT(nb_xor);
     case BitAnd: return NB_SLOT(nb_and);
     case FloorDiv: return NB_SLOT(nb_floor_divide);
-    case Div: case MatMult: break;      /* refused by eval_check() */
+    case Div: return NB_SLOT(nb_true_divide);
+    case MatMult: break;                /* refused by eval_check() */
     }
     return NB_SLOT(nb_add);
 }
@@ -355,20 +346,33 @@ static Object *print(Eval *ev, const Expr *call)
             return NULL;
         }
     }
-    char line[256], one[64];
+    /* One argument at a time, the separator first, as CPython writes
+       them: a repr that fails (an int past 4300 digits) stops print() with
+       what came before it already written. */
+    char line[256];
     int n = 0;
+    bool ok = true;
     line[0] = '\0';
     for (int i = 0; i < args.n; i++) {
-        object_repr(values[i], one, sizeof one);
-        if (ev->out)
-            fprintf(ev->out, "%s%s", i ? " " : "", one);
-        if (n < (int)sizeof line)       /* the trace's copy may be cut short */
-            n += snprintf(line + n, sizeof line - (size_t)n, "%s%s", i ? " " : "", one);
+        char *text = NULL;
+        if (ok) {
+            if (i && ev->out)
+                fputc(' ', ev->out);
+            text = object_repr_alloc(values[i]);
+            ok = text != NULL;
+        }
+        if (text && ev->out)
+            fputs(text, ev->out);
+        if (text && n < (int)sizeof line)   /* the trace's copy may be cut short */
+            n += snprintf(line + n, sizeof line - (size_t)n, "%s%s", i ? " " : "", text);
+        free(text);
         decref(values[i]);
     }
+    free(values);
+    if (!ok)
+        return raise(ev, call->pos);
     if (ev->out)
         fputc('\n', ev->out);
-    free(values);
     step(ev, (EStep){ .kind = ESTEP_PRINT, .expr = call, .text = line });
     return incref(None);
 }
@@ -376,7 +380,6 @@ static Object *print(Eval *ev, const Expr *call)
 static Object *eval_inner(Eval *ev, const Expr *e)
 {
     Object *a, *b, *r;
-    int64_t v;
     bool t;
     switch (e->kind) {
     case Constant_kind:
@@ -384,10 +387,11 @@ static Object *eval_inner(Eval *ev, const Expr *e)
         case CONST_TRUE: return incref(True);
         case CONST_FALSE: return incref(False);
         case CONST_NONE: return incref(None);
+        case CONST_FLOAT: return float_new(e->v.Constant.f);
         default:
             /* A new int object each time: see "Where minipy differs". */
-            literal_value(e, &v);
-            return int_new(v);
+            r = int_from_decimal(e->v.Constant.s, e->v.Constant.len);
+            return r ? r : raise(ev, e->pos);
         }
     case Name_kind: {
         Var *var = lookup(ev, e->v.Name.id);

@@ -6,10 +6,10 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-07` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-08` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
-(still 64-bit), `True` and `False`, `None`, `NotImplemented`, and the
+of any size, floats, `True` and `False`, `None`, `NotImplemented`, and the
 types themselves. Operators, comparisons and truth are found in slots on
 the operands' types.
 
@@ -24,7 +24,9 @@ make compare-ast  # minipy's syntax trees against CPython's ast.dump()
 make fuzz       # random snippets through both tokenizers; needs python3 too
 make fuzz-ast   # random expressions, programs and soup through both parsers
 make compare-run  # every tests/run program through minipy and CPython
-make fuzz-eval  # random integer expressions through both evaluators
+make fuzz-eval  # random number expressions through both evaluators
+make fuzz-int   # random large ints through both: + - * // % & | ^ << >> /
+make fuzz-float # random doubles: minipy's float repr against CPython's
 make expected   # rewrite tests/parse, tests/run and tests/traces; review the diff
 ```
 
@@ -39,6 +41,7 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-eval examples/squares.py     # the evaluator's steps as JSON
 ./minipy --trace-heap examples/objects.py     # the objects as JSON
 ./minipy --trace-ops examples/slots.py        # operators finding their slots
+./minipy --trace-int examples/bigint.py       # the digit loops of big ints
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -77,10 +80,13 @@ compiles the whole file before running any of it.
 
 Values are objects (`src/object.h`): each starts with a reference count
 and a pointer to its type, and a type is an object too, whose type is
-`type`. Ints hold an `int64_t`. `True` and `False` are ints whose type is
-`bool`, and comparisons and `not` give them. `None` is the one object of
-type `NoneType`, and `print()` returns it. The names `int`, `bool` and
-`type` are the type objects, `NotImplemented` is the object of that name, and `type(x)` returns the type of `x`. `is`
+`type`. An int is an array of 30-bit digits, least significant first, with
+its sign in its digit count, so it grows as large as its value
+(`src/intobject.c`); a float is a C `double` (`src/floatobject.c`). `True`
+and `False` are ints whose type is `bool`, and comparisons and `not` give
+them. `None` is the one object of
+type `NoneType`, and `print()` returns it. The names `int`, `bool`, `float`
+and `type` are the type objects, `NotImplemented` is the object of that name, and `type(x)` returns the type of `x`. `is`
 and `is not` compare objects by address. Every int literal and every
 result makes a new object, so `a is b` can be false for two equal ints
 where CPython, which shares small ints and constants, gives true.
@@ -104,6 +110,22 @@ subclass of the left one's goes first (no minipy type needs it yet: bool's
 own slots hand mixed operands to int's), in-place slots (`x += 1` uses
 `nb_add`), and the deprecation warning CPython prints for `~True`.
 
+The int slots add, subtract, multiply and divide digit by digit, as
+CPython's `x_add()`, `x_sub()`, `x_mul()` and `x_divrem()` do, without
+CPython's faster methods for large ints (Karatsuba multiplication, and
+conversions to and from decimal that are better than quadratic). Like
+CPython, minipy refuses to convert an int of more than 4,300 decimal
+digits to or from text, with CPython's messages; it has no
+`sys.set_int_max_str_digits()` to change that. `/` of two ints is a float,
+and so is `**` with a negative exponent. Float operations are C's on
+doubles, with CPython's rules for `//`, `%` and `**` on top; an int
+operand is converted to the nearest double. `int / int` is rounded once
+from the exact quotient, except that `ldexp()` rounds it again when the
+result is subnormal (below 2**-1022), where CPython rounds once.
+Comparisons of an int with a float are exact, as in CPython. A negative
+number to a fractional power, a complex number in CPython, stops minipy
+with an error.
+
 `and`, `or` and `x if c else y` work as in Python
 and return one of their operands. `//` and `%` round down, as Python's
 do, not toward zero as C's do; `>>` of a negative number rounds down too.
@@ -120,19 +142,20 @@ Errors while running stop the program with
   zero`, `ZeroDivisionError: zero to a negative power`, `ValueError:
   negative shift count`, and `TypeError` when no slot takes the operands,
   with CPython's messages;
-- `OverflowError: result does not fit in 64 bits` when a result, or the
-  value of any part of an expression, is outside the 64-bit range. CPython
-  does not raise it there: its ints grow as large as a result needs.
-  minipy checks before each operation, since signed overflow is undefined
-  behaviour in C;
-- `a negative power is not supported yet: it makes a float`, for `2 ** -1`.
+- `OverflowError: int too large to convert to float`, `OverflowError:
+  (34, 'Result too large')` for a float `**` past the largest double
+  (the text of `ERANGE` as macOS's C library words it),
+  `OverflowError: too many digits in integer` for a shift count past 64
+  bits, and `ValueError: Exceeds the limit (4300 digits) ...`, with
+  CPython's messages;
+- `complex numbers are not supported: a negative number to a fractional
+  power`, for `(-8) ** 0.5`.
 
 Refused before running, with an error: `def` and calls other than
 `print()` and `type()`, `print` as a value (functions are not objects
-yet), `return`, strings, floats, `...`, displays, attributes, subscripts,
-`/` (it makes a float), `@`, `in`, assignment to anything but a name or
+yet), `return`, strings, `...`, displays, attributes, subscripts, `@`, `in`, assignment to anything but a name or
 to `print` or `type`, int
-literals that do not fit in 64 bits, and `break`, `continue` or `return` outside a loop or
+literals of more than 4,300 digits (with CPython's message), and `break`, `continue` or `return` outside a loop or
 function, with CPython's messages for those three.
 
 `--trace-eval` writes one JSON frame per step of the evaluator: a
@@ -153,6 +176,11 @@ the objects they point at with their counts, and the type objects.
 `--trace-ops` writes one JSON frame per step of `binary_op()`: the
 operands, the slot read in each operand's type, the function called and
 what it returned.
+
+`--trace-int` writes one JSON frame per chunk of nine decimal digits read
+from an int literal, per column `x_add()` adds, and per digit folded into
+the base 10**9 array when an int is converted to decimal: the digits, the
+carry, and the arithmetic in the caption.
 
 ## What the parser accepts
 
@@ -225,14 +253,21 @@ lines.
 `tests/run/NAME.py` is a program, `NAME.out` its expected output and
 `NAME.err` its expected error. `make compare-run` runs each one with
 CPython too and lists the differences; the ones minipy makes on purpose
-(64-bit ints, no floats, strings or functions yet, no shared ints) are
+(no complex numbers, strings or functions yet, no shared ints) are
 listed with their reason in `tests/compare-run.py`. `tests/run.sh` also
 runs every one of them with `--refs` and fails if any object is left
 alive or any static object's count is not back to 1. `make fuzz-eval`
-runs 3,000 random integer expressions through minipy and checks each
-against CPython's value or exception, or, where minipy must stop with an
-error of its own, that it does; it runs minipy with `--refs` and fails on
-a run that leaves an object alive.
+runs 3,000 random expressions of ints, large ints and floats through minipy
+and checks each against CPython's value (as `repr()` prints it) or
+exception, or, where minipy must stop with an error of its own, that it
+does; it leaves out the cases where minipy may round differently (listed
+in the script). It runs minipy with `--refs` and fails on a run that
+leaves an object alive. `make fuzz-int` checks `+ - * // % & | ^ << >>`,
+`/` (where the result is a normal double), `<` and `==`, and comparisons
+with a float, on 1,500 random pairs of ints of up to about 1,500 bits,
+some chosen to make long division correct its guesses. `make fuzz-float`
+checks the repr of 120,000 doubles: random bit patterns and quotients of
+random ints.
 
 `make check` builds with AddressSanitizer and UBSan, with UBSan set to stop
 the program at the first undefined behaviour, and runs the tests again.

@@ -1,1 +1,0 @@
-tests/run/err-negative-power.py:1:7: error: a negative power is not supported yet: it makes a float

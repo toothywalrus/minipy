@@ -24,7 +24,7 @@ static const struct { TypeObject *t; const char *id, *table; } types[] = {
 static const struct { size_t offset; const char *name; } slots[] = {
     S(nb_add), S(nb_subtract), S(nb_multiply), S(nb_remainder), S(nb_power),
     S(nb_negative), S(nb_positive), S(nb_bool), S(nb_invert), S(nb_lshift),
-    S(nb_rshift), S(nb_and), S(nb_xor), S(nb_or), S(nb_floor_divide),
+    S(nb_rshift), S(nb_and), S(nb_xor), S(nb_or), S(nb_floor_divide), S(nb_true_divide),
 };
 #define NSLOTS (int)(sizeof slots / sizeof slots[0])
 

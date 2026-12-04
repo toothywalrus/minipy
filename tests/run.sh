@@ -26,8 +26,9 @@
 # `minipy --trace-stmt examples/NAME.py`, NAME.decide.json that of
 # `minipy --trace-decide examples/NAME.py`, NAME.eval.json that of
 # `minipy --trace-eval examples/NAME.py`, NAME.heap.json that of
-# `minipy --trace-heap examples/NAME.py`, and NAME.ops.json that of
-# `minipy --trace-ops examples/NAME.py`.
+# `minipy --trace-heap examples/NAME.py`, NAME.ops.json that of
+# `minipy --trace-ops examples/NAME.py`, and NAME.int.json that of
+# `minipy --trace-int examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -88,6 +89,7 @@ for t in tests/traces/*.json; do
         *.eval) mode=--trace-eval; name=${name%.eval} ;;
         *.heap) mode=--trace-heap; name=${name%.heap} ;;
         *.ops) mode=--trace-ops; name=${name%.ops} ;;
+        *.int) mode=--trace-int; name=${name%.int} ;;
         *) mode=--trace ;;
     esac
     "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null

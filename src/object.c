@@ -13,7 +13,7 @@ void (*op_hook)(const OpStep *step);
 
 /* ------------------------------------------------------------- errors */
 
-static char err_buf[200];
+static char err_buf[400];
 static bool err_set;
 
 void err_format(const char *fmt, ...)
@@ -137,12 +137,13 @@ static void type_ready(TypeObject *type)
         COPYNUM(nb_xor);
         COPYNUM(nb_or);
         COPYNUM(nb_floor_divide);
+        COPYNUM(nb_true_divide);
     }
 }
 
 void objects_init(void)
 {
-    TypeObject *types[] = { &Type_Type, &Int_Type, &Bool_Type, &NoneType_Type,
+    TypeObject *types[] = { &Type_Type, &Int_Type, &Bool_Type, &Float_Type, &NoneType_Type,
                             &NotImplementedType_Type };
     for (size_t i = 0; i < sizeof types / sizeof types[0]; i++)
         type_ready(types[i]);
@@ -164,6 +165,25 @@ void object_dealloc(Object *o)
 int object_repr(Object *o, char *buf, size_t size)
 {
     return o->type->repr(o, buf, size);
+}
+
+/* The repr slot is like snprintf(): ask for the length, then write. */
+char *object_repr_alloc(Object *o)
+{
+    char small[64];
+    int n = object_repr(o, small, sizeof small);
+    if (n < 0)
+        return NULL;
+    char *buf = malloc((size_t)n + 1);
+    if (!buf) {
+        perror("minipy");
+        exit(2);
+    }
+    if ((size_t)n < sizeof small)
+        memcpy(buf, small, (size_t)n + 1);
+    else
+        object_repr(o, buf, (size_t)n + 1);
+    return buf;
 }
 
 /* ---------------------------------------------------------- operators */
@@ -297,9 +317,9 @@ int is_true(Object *v)
 int static_objects_changed(char *buf, size_t size)
 {
     Object *statics[] = { &Type_Type.base, &Int_Type.base, &Bool_Type.base,
-                          &NoneType_Type.base, &NotImplementedType_Type.base,
-                          None, True, False, NotImplemented };
-    const char *names[] = { "type", "int", "bool", "NoneType", "NotImplementedType",
+                          &Float_Type.base, &NoneType_Type.base,
+                          &NotImplementedType_Type.base, None, True, False, NotImplemented };
+    const char *names[] = { "type", "int", "bool", "float", "NoneType", "NotImplementedType",
                             "None", "True", "False", "NotImplemented" };
     int n = 0;
     size_t used = 0;
@@ -325,7 +345,7 @@ static const SlotName object_slot_names[] = {
 
 const char *slot_function_name(void (*fn)(void))
 {
-    const SlotName *tables[] = { object_slot_names, int_slot_names };
+    const SlotName *tables[] = { object_slot_names, int_slot_names, float_slot_names };
     for (size_t t = 0; t < sizeof tables / sizeof tables[0]; t++)
         for (const SlotName *s = tables[t]; s->name; s++)
             if (s->fn == fn)

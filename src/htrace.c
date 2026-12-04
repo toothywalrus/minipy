@@ -39,8 +39,11 @@ static void on_object(Object *o, bool made)
     HTrace *tr = tracing;
     if (made) {
         tr->made++;
-        if (tr->nobjs < HTRACE_OBJS)
-            tr->objs[tr->nobjs++] = (HObj){ o, tr->made, int_value(o), -1, false };
+        if (tr->nobjs < HTRACE_OBJS) {
+            HObj *h = &tr->objs[tr->nobjs++];
+            *h = (HObj){ .o = o, .id = tr->made, .tname = o->type->name, .shown = -1 };
+            object_repr(o, h->value, sizeof h->value);
+        }
         return;
     }
     HObj *h = find(tr, o);
@@ -62,7 +65,7 @@ static bool name_of(HTrace *tr, const Object *o, bool freed, char *id, char *tit
     for (int i = 0; i < tr->nobjs; i++)
         if (tr->objs[i].o == o && tr->objs[i].freed == freed) {
             snprintf(id, size, "h%d", tr->objs[i].id);
-            snprintf(title, size, "int #%d", tr->objs[i].id);
+            snprintf(title, size, "%s #%d", tr->objs[i].tname, tr->objs[i].id);
             return true;
         }
     return false;
@@ -122,7 +125,7 @@ static void object_item(HTrace *tr, const Object *o, const HObj *h, int64_t show
     int64_t refcnt = freed ? 0 : o->refcnt;
     if (h) {
         snprintf(id, sizeof id, "h%d", h->id);
-        snprintf(title, sizeof title, "int #%d", h->id);
+        snprintf(title, sizeof title, "%s #%d", h->tname, h->id);
     } else {
         name_of(tr, o, false, id, title, sizeof id);
     }
@@ -136,11 +139,15 @@ static void object_item(HTrace *tr, const Object *o, const HObj *h, int64_t show
     field(out, true, buf, NULL, !fresh && refcnt != shown);
     if (!freed) {
         char tid[40], ttitle[40];
-        name_of(tr, &o->type->base, false, tid, ttitle, sizeof tid);
-        field(out, false, "type", tid, false);
+        if (name_of(tr, &o->type->base, false, tid, ttitle, sizeof tid))
+            field(out, false, "type", tid, false);
+        else {                  /* a type this figure does not draw */
+            snprintf(buf, sizeof buf, "type %s", o->type->name);
+            field(out, false, buf, NULL, false);
+        }
     }
     if (h || is_int(o)) {
-        snprintf(buf, sizeof buf, "value %" PRId64, h ? h->value : int_value(o));
+        snprintf(buf, sizeof buf, "value %s", h ? h->value : o == True ? "1" : "0");
         field(out, false, buf, NULL, false);
     } else if (o->type == &Type_Type) {
         const TypeObject *t = (const TypeObject *)o;
@@ -174,7 +181,7 @@ static void count_changes(HTrace *tr, char *buf, size_t size)
             if (h->shown < 0)
                 continue;
             static char t[40];
-            snprintf(t, sizeof t, "int #%d", h->id);
+            snprintf(t, sizeof t, "%s #%d", h->tname, h->id);
             title = t;
             was = h->shown;
             now = h->freed ? 0 : h->o->refcnt;
