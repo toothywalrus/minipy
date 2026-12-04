@@ -1,0 +1,1 @@
+tests/run/err-literal.py:2:7: error: this int does not fit in 64 bits

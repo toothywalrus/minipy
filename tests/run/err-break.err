@@ -1,0 +1,1 @@
+tests/run/err-break.py:2:1: error: 'break' outside loop

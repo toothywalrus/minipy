@@ -1,0 +1,1 @@
+tests/run/err-zero-power.py:1:7: error: ZeroDivisionError: zero to a negative power

@@ -6,10 +6,10 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-04` minipy has a tokenizer and a parser: a file of statements
-(assignments, `if`, `while`, `def`, `return`) becomes a syntax tree. The
-parser reads each token once and never goes back; `--decisions` shows the
-choices it makes and what each one looked at.
+At `lesson-05` minipy runs programs. A tokenizer and a parser turn a file
+of statements into a syntax tree, and a tree-walking evaluator runs it,
+with 64-bit C integers as the only values: enough for loops, conditions
+and `print()`.
 
 ## Build and test
 
@@ -21,7 +21,9 @@ make compare    # minipy's tokens against CPython's; needs python3 on PATH
 make compare-ast  # minipy's syntax trees against CPython's ast.dump()
 make fuzz       # random snippets through both tokenizers; needs python3 too
 make fuzz-ast   # random expressions, programs and soup through both parsers
-make expected   # rewrite tests/parse/*.ast and tests/traces/; review the diff
+make compare-run  # every tests/run program through minipy and CPython
+make fuzz-eval  # random integer expressions through both evaluators
+make expected   # rewrite tests/parse, tests/run and tests/traces; review the diff
 ```
 
 The code is C11 plus a GCC/Clang format attribute that other compilers
@@ -30,6 +32,8 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ## Use
 
 ```sh
+./minipy examples/squares.py                  # run a program
+./minipy --trace-eval examples/squares.py     # the evaluator's steps as JSON
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -58,6 +62,48 @@ a statement built. `--decisions` prints one line for each choice the parser
 makes about what comes next (in `statement()`, `simple_stmt()`, `atom()`,
 `primary()` and `arguments()`): the token it was at, the tokens it looked
 at, and what it chose. `--trace-decide` writes the same as JSON frames.
+
+## What the evaluator runs
+
+`minipy FILE.py` parses the file, checks that the evaluator can run all of
+it, and runs it. The check comes first, so a program that uses something
+the evaluator does not run yet prints nothing: like CPython, which
+compiles the whole file before running any of it.
+
+Values are C `int64_t`. `True` and `False` are 1 and 0, and so are the
+results of comparisons and `not`, so `print(2 > 1)` prints `1` where
+Python prints `True`. `and`, `or` and `x if c else y` work as in Python
+and return one of their operands. `//` and `%` round down, as Python's
+do, not toward zero as C's do; `>>` of a negative number rounds down too.
+
+Statements: expression statements, `print(...)` with positional
+arguments, assignment to names (`a = b = 1`), augmented assignment to a
+name, `if`/`elif`/`else`, `while`/`else`, `break`, `continue` and `pass`.
+Variables are global; there are no functions yet.
+
+Errors while running stop the program with
+`FILE:LINE:COLUMN: error: NAME: MESSAGE`, after the output printed so far:
+
+- `NameError: name 'x' is not defined`, `ZeroDivisionError: division by
+  zero`, `ZeroDivisionError: zero to a negative power` and `ValueError:
+  negative shift count`, with CPython's messages;
+- `OverflowError: result does not fit in 64 bits` when a result, or the
+  value of any part of an expression, is outside the 64-bit range. CPython
+  does not raise it there: its ints grow as large as a result needs.
+  minipy checks before each operation, since signed overflow is undefined
+  behaviour in C;
+- `a negative power is not supported yet: it makes a float`, for `2 ** -1`.
+
+Refused before running, with an error: `def` and calls other than
+`print()`, `return`, strings, floats, `None`, `...`, displays, attributes,
+subscripts, `/` (it makes a float), `@`, `is` and `in`, assignment to
+anything but a name, using the value of `print()`, int literals that do
+not fit in 64 bits, and `break`, `continue` or `return` outside a loop or
+function, with CPython's messages for those three.
+
+`--trace-eval` writes one JSON frame per step of the evaluator: a
+statement started, an expression's value computed, a variable stored, a
+line printed, a branch taken.
 
 ## What the parser accepts
 
@@ -110,8 +156,9 @@ counted from 1, and minipy exits with status 1.
 `minipy --tokens`, and `NAME.err`, when present, the expected error.
 `tests/traces/NAME.json` is the expected `--trace` output for
 `examples/NAME.py`, `NAME.expr.json` the expected `--trace-expr` output,
-`NAME.stmt.json` the expected `--trace-stmt` output and `NAME.decide.json`
-the expected `--trace-decide` output. The expected
+`NAME.stmt.json` the expected `--trace-stmt` output, `NAME.decide.json`
+the expected `--trace-decide` output and `NAME.eval.json` the expected
+`--trace-eval` output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -125,5 +172,18 @@ the errors side by side; `make fuzz-ast` does the same for 3,000 random
 expressions, 3,000 random programs, and 6,000 random token sequences and
 lines.
 
-`make expected` rewrites the expected parser outputs and traces after a
-change; review the diff.
+`tests/run/NAME.py` is a program, `NAME.out` its expected output and
+`NAME.err` its expected error. `make compare-run` runs each one with
+CPython too and lists the differences; the ones minipy makes on purpose
+(64-bit ints, no bools, no floats, strings or functions yet) are listed
+with their reason in `tests/compare-run.py`. `make fuzz-eval` runs 3,000
+random integer expressions through minipy and checks each against
+CPython's value or exception, or, where minipy must stop with an error of
+its own, that it does.
+
+`make check` builds with AddressSanitizer and UBSan, with UBSan set to stop
+the program at the first undefined behaviour, and runs the tests again.
+Apple clang's AddressSanitizer does not support leak detection on macOS.
+
+`make expected` rewrites the expected parser outputs, program outputs and
+traces after a change; review the diff.

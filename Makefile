@@ -4,16 +4,17 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
 
 SRC = src/main.c src/tokenizer.c src/trace.c src/arena.c src/ast.c src/literal.c \
-      src/parser.c src/ptrace.c src/strace.c src/dtrace.c
+      src/parser.c src/ptrace.c src/strace.c src/dtrace.c src/eval.c src/etrace.c
 HDR = src/token.h src/tokenizer.h src/trace.h src/arena.h src/ast.h src/literal.h \
-      src/parser.h src/ptrace.h src/strace.h src/dtrace.h
+      src/parser.h src/ptrace.h src/strace.h src/dtrace.h src/eval.h src/etrace.h
 
 minipy: $(SRC) $(HDR)
 	$(CC) $(CFLAGS) -o $@ $(SRC)
 
 # The same program built with AddressSanitizer and UBSan, for `make check`.
 minipy-asan: $(SRC) $(HDR)
-	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(SRC)
+	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	    -fno-omit-frame-pointer -o $@ $(SRC)
 
 test: minipy
 	sh tests/run.sh ./minipy
@@ -37,8 +38,16 @@ fuzz: minipy
 fuzz-ast: minipy
 	for seed in 1 2 3; do python3 tests/fuzz-ast.py ./minipy $$seed 1000 || exit 1; done
 
-# Rewrite the expected parser outputs (tests/parse) and the traces
-# (tests/traces) from the current build. Review the diff.
+# Every tests/run program through minipy and CPython; also needs python3.
+compare-run: minipy
+	python3 tests/compare-run.py ./minipy
+
+# Random integer expressions through both evaluators.
+fuzz-eval: minipy
+	for seed in 1 2 3; do python3 tests/fuzz-eval.py ./minipy $$seed 1000 || exit 1; done
+
+# Rewrite the expected parser outputs (tests/parse), program outputs
+# (tests/run) and traces (tests/traces) from the current build. Review the diff.
 expected: minipy
 	python3 tests/record-expected.py ./minipy
 
@@ -46,4 +55,4 @@ clean:
 	rm -f minipy minipy-asan
 	rm -rf minipy.dSYM minipy-asan.dSYM
 
-.PHONY: test check compare compare-ast fuzz fuzz-ast expected clean
+.PHONY: test check compare compare-ast compare-run fuzz fuzz-ast fuzz-eval expected clean

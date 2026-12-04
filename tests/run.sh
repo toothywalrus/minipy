@@ -11,11 +11,17 @@
 #   NAME.ast   expected stdout of `minipy --ast NAME.py`
 #   NAME.err   as above
 #
+# Then tests/run/NAME.py the same way, running the program (`minipy NAME.py`):
+#
+#   NAME.out   expected stdout
+#   NAME.err   as above
+#
 # Then the traces: tests/traces/NAME.json is the expected output of
 # `minipy --trace examples/NAME.py`, tests/traces/NAME.expr.json that of
 # `minipy --trace-expr examples/NAME.py`, NAME.stmt.json that of
-# `minipy --trace-stmt examples/NAME.py`, and NAME.decide.json that of
-# `minipy --trace-decide examples/NAME.py`.
+# `minipy --trace-stmt examples/NAME.py`, NAME.decide.json that of
+# `minipy --trace-decide examples/NAME.py`, and NAME.eval.json that of
+# `minipy --trace-eval examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -33,10 +39,10 @@ check() {   # name, what, expected file, actual file
     return 1
 }
 
-run_cases() {   # mode, directory, extension of the expected stdout
+run_cases() {   # mode (may be empty), directory, extension of the expected stdout
     for f in "$2"/*.py; do
         base=${f%.py}
-        "$MINIPY" "$1" "$f" > "$tmp/out" 2> "$tmp/err"
+        "$MINIPY" $1 "$f" > "$tmp/out" 2> "$tmp/err"
         status=$?
         ok=1
         check "$f" stdout "$base.$3" "$tmp/out" || ok=0
@@ -53,6 +59,7 @@ run_cases() {   # mode, directory, extension of the expected stdout
 
 run_cases --tokens tests/cases out
 run_cases --ast tests/parse ast
+run_cases "" tests/run out
 
 for t in tests/traces/*.json; do
     name=$(basename "$t" .json)
@@ -60,6 +67,7 @@ for t in tests/traces/*.json; do
         *.expr) mode=--trace-expr; name=${name%.expr} ;;
         *.stmt) mode=--trace-stmt; name=${name%.stmt} ;;
         *.decide) mode=--trace-decide; name=${name%.decide} ;;
+        *.eval) mode=--trace-eval; name=${name%.eval} ;;
         *) mode=--trace ;;
     esac
     "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null

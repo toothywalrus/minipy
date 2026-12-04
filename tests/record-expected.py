@@ -2,10 +2,11 @@
 
     python3 tests/record-expected.py ./minipy
 
-tests/parse/NAME.ast and NAME.err from `minipy --ast`, and every
+tests/parse/NAME.ast and NAME.err from `minipy --ast`, tests/run/NAME.out
+and NAME.err from running `minipy NAME.py`, and every
 tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
 `--trace-expr`, NAME.stmt.json from `--trace-stmt`, NAME.decide.json from
-`--trace-decide`) on examples/NAME.py.
+`--trace-decide`, NAME.eval.json from `--trace-eval`) on examples/NAME.py.
 A NAME.err left over from an input that no longer fails is reported, not
 removed. Review the diff before committing.
 """
@@ -14,15 +15,18 @@ import os
 import subprocess
 import sys
 
-MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-decide"}
+MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-decide",
+         ".eval": "--trace-eval"}
 
 
 def main():
     exe = sys.argv[1] if len(sys.argv) > 1 else "./minipy"
-    for path in sorted(glob.glob("tests/parse/*.py")):
-        run = subprocess.run([exe, "--ast", path], capture_output=True, text=True)
+    for path in sorted(glob.glob("tests/parse/*.py")) + sorted(glob.glob("tests/run/*.py")):
+        run_mode = path.startswith("tests/run/")
+        run = subprocess.run([exe, path] if run_mode else [exe, "--ast", path],
+                             capture_output=True, text=True)
         base = path[:-3]
-        with open(base + ".ast", "w") as f:
+        with open(base + (".out" if run_mode else ".ast"), "w") as f:
             f.write(run.stdout)
         if run.stderr:
             with open(base + ".err", "w") as f:

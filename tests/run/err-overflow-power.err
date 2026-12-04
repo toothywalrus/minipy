@@ -1,0 +1,1 @@
+tests/run/err-overflow-power.py:1:7: error: OverflowError: result does not fit in 64 bits

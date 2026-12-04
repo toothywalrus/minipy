@@ -1,0 +1,1 @@
+tests/run/err-print-value.py:1:5: error: print() returns None, and there is no None yet

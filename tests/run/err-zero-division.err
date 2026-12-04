@@ -1,0 +1,1 @@
+tests/run/err-zero-division.py:3:14: error: ZeroDivisionError: division by zero

@@ -1,6 +1,9 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 4 it tokenizes and parses statements and expressions:
+ * At lesson 5 it runs programs whose only values are integers:
+ *   minipy file.py                run the program
+ *   minipy --trace-eval file.py   the evaluator's steps as JSON
+ * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
  *   minipy --trace file.py        the tokenizer's steps as JSON
@@ -20,6 +23,8 @@
 #include "ptrace.h"
 #include "strace.h"
 #include "dtrace.h"
+#include "etrace.h"
+#include "eval.h"
 #include "tokenizer.h"
 #include "trace.h"
 
@@ -111,7 +116,9 @@ static void print_token(const Token *tok)
 
 static int usage(void)
 {
-    fputs("usage: minipy --tokens FILE.py\n"
+    fputs("usage: minipy FILE.py\n"
+          "       minipy --trace-eval FILE.py\n"
+          "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
           "       minipy --ast-attrs FILE.py\n"
@@ -119,7 +126,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 4: it tokenizes and parses statements.\n", stderr);
+          "This is minipy at lesson 5: it runs programs whose only values are ints.\n", stderr);
     return 2;
 }
 
@@ -197,17 +204,67 @@ static int parse(const char *path, char *src, int len, bool implicit_newline,
     return p.error ? 1 : 0;
 }
 
+/* Run the program: parse it, check that the evaluator can run all of it,
+   then run it. */
+static int run(const char *path, char *src, int len, bool implicit_newline, bool trace)
+{
+    Tokenizer t;
+    Parser p;
+    Arena arena;
+    Eval ev;
+    ETrace etr;
+    arena_init(&arena);
+    tokenizer_init(&t, src, len, implicit_newline);
+    parser_init(&p, &t, &arena);
+    eval_init(&ev, stdout);
+    Module *m = parse_module(&p);
+    if (!m) {
+        fprintf(stderr, "%s:%d:%d: error: %s\n", path, p.error_line, p.error_col + 1, p.error);
+        arena_free(&arena);
+        return 1;
+    }
+    if (eval_check(&ev, m)) {
+        if (trace) {
+            etrace_begin(&etr, stdout, src);
+            ev.out = NULL;      /* the trace is the output */
+            ev.hook = etrace_step;
+            ev.hook_ctx = &etr;
+        }
+        eval_module(&ev, m);
+        if (trace)
+            etrace_end(&etr, &ev);
+    }
+    fflush(stdout);
+    if (ev.error)
+        fprintf(stderr, "%s:%d:%d: error: %s\n", path, ev.error_line, ev.error_col + 1, ev.error);
+    int status = ev.error ? 1 : 0;
+    eval_free(&ev);
+    arena_free(&arena);
+    return status;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && argv[1][0] != '-') {
+        int len;
+        bool implicit_newline;
+        char *src = read_source(argv[1], &len, &implicit_newline);
+        if (!src)
+            return 1;
+        int status = run(argv[1], src, len, implicit_newline, false);
+        free(src);
+        return status;
+    }
     if (argc != 3)
         return usage();
     const char *mode = argv[1];
+    bool trace_eval = strcmp(mode, "--trace-eval") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
                   strcmp(mode, "--trace-expr") == 0 || strcmp(mode, "--trace-stmt") == 0 ||
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
-    if (!tokens && !trace && !parser)
+    if (!tokens && !trace && !parser && !trace_eval)
         return usage();
 
     const char *path = argv[2];
@@ -216,8 +273,9 @@ int main(int argc, char **argv)
     char *src = read_source(path, &len, &implicit_newline);
     if (!src)
         return 1;
-    int status = parser ? parse(path, src, len, implicit_newline, mode)
-                        : tokenize(path, src, len, implicit_newline, trace);
+    int status = trace_eval ? run(path, src, len, implicit_newline, true)
+                 : parser ? parse(path, src, len, implicit_newline, mode)
+                          : tokenize(path, src, len, implicit_newline, trace);
     free(src);
     return status;
 }
