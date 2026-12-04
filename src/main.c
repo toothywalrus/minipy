@@ -1,11 +1,12 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 6 it runs programs whose values are objects: ints, bools, None
- * and types.
+ * At lesson 7 it runs programs whose values are objects: ints, bools, None
+ * and types, with operators found in the types' slots.
  *   minipy file.py                run the program
  *   minipy --refs file.py         run it, then report the objects left alive
  *   minipy --trace-eval file.py   the evaluator's steps as JSON
  *   minipy --trace-heap file.py   the objects and their counts as JSON
+ *   minipy --trace-ops file.py    how each binary operator finds its function
  * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
@@ -29,6 +30,7 @@
 #include "dtrace.h"
 #include "etrace.h"
 #include "htrace.h"
+#include "otrace.h"
 #include "eval.h"
 #include "tokenizer.h"
 #include "trace.h"
@@ -125,6 +127,7 @@ static int usage(void)
           "       minipy --refs FILE.py\n"
           "       minipy --trace-eval FILE.py\n"
           "       minipy --trace-heap FILE.py\n"
+          "       minipy --trace-ops FILE.py\n"
           "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
@@ -133,7 +136,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 6: its values are objects.\n", stderr);
+          "This is minipy at lesson 7: operators are found in the types' slots.\n", stderr);
     return 2;
 }
 
@@ -211,7 +214,7 @@ static int parse(const char *path, char *src, int len, bool implicit_newline,
     return p.error ? 1 : 0;
 }
 
-typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP } RunMode;
+typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP, RUN_TRACE_OPS } RunMode;
 
 /* --refs: what is left once the program is over and its variables are
    gone. Every heap object should have been freed, and every static object
@@ -238,6 +241,7 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
     Eval ev;
     ETrace etr;
     HTrace htr;
+    OTrace otr;
     arena_init(&arena);
     tokenizer_init(&t, src, len, implicit_newline);
     parser_init(&p, &t, &arena);
@@ -257,6 +261,12 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
             ev.hook = etrace_step;
             ev.hook_ctx = &etr;
         }
+        if (mode == RUN_TRACE_OPS) {
+            otrace_begin(&otr, stdout, src);
+            ev.out = NULL;
+            ev.hook = otrace_eval_step;
+            ev.hook_ctx = &otr;
+        }
         if (mode == RUN_TRACE_HEAP) {
             htrace_begin(&htr, stdout, src);
             ev.out = NULL;
@@ -266,6 +276,10 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
         eval_module(&ev, m);
         if (mode == RUN_TRACE_EVAL) {
             etrace_end(&etr, &ev);
+            ev.hook = NULL;
+        }
+        if (mode == RUN_TRACE_OPS) {
+            otrace_end(&otr, &ev);
             ev.hook = NULL;
         }
     }
@@ -300,12 +314,13 @@ int main(int argc, char **argv)
     bool trace_eval = strcmp(mode, "--trace-eval") == 0;
     bool refs = strcmp(mode, "--refs") == 0;
     bool trace_heap = strcmp(mode, "--trace-heap") == 0;
+    bool trace_ops = strcmp(mode, "--trace-ops") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
                   strcmp(mode, "--trace-expr") == 0 || strcmp(mode, "--trace-stmt") == 0 ||
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
-    if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap)
+    if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap && !trace_ops)
         return usage();
 
     const char *path = argv[2];
@@ -317,6 +332,7 @@ int main(int argc, char **argv)
     int status = trace_eval ? run(path, src, len, implicit_newline, RUN_TRACE_EVAL)
                  : refs ? run(path, src, len, implicit_newline, RUN_REFS)
                  : trace_heap ? run(path, src, len, implicit_newline, RUN_TRACE_HEAP)
+                 : trace_ops ? run(path, src, len, implicit_newline, RUN_TRACE_OPS)
                  : parser ? parse(path, src, len, implicit_newline, mode)
                           : tokenize(path, src, len, implicit_newline, trace);
     free(src);

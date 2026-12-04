@@ -18,6 +18,7 @@ void eval_init(Eval *ev, FILE *out)
 {
     memset(ev, 0, sizeof *ev);
     ev->out = out;
+    objects_init();
 }
 
 static void step(Eval *ev, EStep s)
@@ -255,7 +256,8 @@ static void store(Eval *ev, const char *name, Object *value)
     step(ev, (EStep){ .kind = ESTEP_STORE, .name = name, .value = value, .old = old });
 }
 
-/* The names a program can use without assigning them: the types. */
+/* The names a program can use without assigning them: the types, and
+   NotImplemented. */
 static Object *builtin(const char *name)
 {
     if (strcmp(name, "int") == 0)
@@ -264,186 +266,69 @@ static Object *builtin(const char *name)
         return &Bool_Type.base;
     if (strcmp(name, "type") == 0)
         return &Type_Type.base;
+    if (strcmp(name, "NotImplemented") == 0)
+        return NotImplemented;
     return NULL;
 }
 
-/* ---------------------------------------------------------- arithmetic */
+/* ----------------------------------------------------------- operators */
 
-/* Each operator on two int64_t values, as Python defines it, or an error.
-   Signed overflow is undefined behaviour in C, so every check happens
-   before the operation that could overflow. */
-
-static bool overflow(Eval *ev, Pos pos)
+/* The evaluator does not know what an operator does to which types: it
+   finds the slot for the operator and binary_op() asks the operands'
+   types. This table maps each operator to its slot. */
+static size_t operator_slot(Operator op)
 {
-    return fail(ev, pos, "OverflowError: result does not fit in 64 bits");
-}
-
-static bool mul_overflows(int64_t a, int64_t b)
-{
-    if (a > 0)
-        return b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a;
-    if (b > 0)
-        return a < INT64_MIN / b;
-    return a != 0 && b < INT64_MAX / a;
-}
-
-static bool int_binop(Eval *ev, Pos pos, Operator op, int64_t a, int64_t b, int64_t *out)
-{
-    int64_t r;
     switch (op) {
-    case Add:
-        if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b))
-            return overflow(ev, pos);
-        *out = a + b;
-        return true;
-    case Sub:
-        if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b))
-            return overflow(ev, pos);
-        *out = a - b;
-        return true;
-    case Mult:
-        if (mul_overflows(a, b))
-            return overflow(ev, pos);
-        *out = a * b;
-        return true;
-    case FloorDiv:
-    case Mod:
-        if (b == 0)
-            return fail(ev, pos, "ZeroDivisionError: division by zero");
-        if (b == -1) {          /* INT64_MIN / -1 overflows in C */
-            if (op == Mod) {
-                *out = 0;
-                return true;
-            }
-            if (a == INT64_MIN)
-                return overflow(ev, pos);
-            *out = -a;
-            return true;
-        }
-        /* C rounds the quotient toward zero; Python rounds it down, and
-           gives the remainder the sign of the divisor. */
-        r = a % b;
-        if (op == Mod) {
-            *out = r != 0 && (r < 0) != (b < 0) ? r + b : r;
-        } else {
-            *out = a / b - (r != 0 && (r < 0) != (b < 0));
-        }
-        return true;
-    case Pow:
-        if (b < 0) {
-            if (a == 0)
-                return fail(ev, pos, "ZeroDivisionError: zero to a negative power");
-            return fail(ev, pos, "a negative power is not supported yet: it makes a float");
-        }
-        r = 1;
-        while (b > 0) {         /* square and multiply */
-            if (b & 1) {
-                if (mul_overflows(r, a))
-                    return overflow(ev, pos);
-                r *= a;
-            }
-            b >>= 1;
-            if (b > 0) {
-                if (mul_overflows(a, a))
-                    return overflow(ev, pos);
-                a *= a;
-            }
-        }
-        *out = r;
-        return true;
-    case LShift:
-        if (b < 0)
-            return fail(ev, pos, "ValueError: negative shift count");
-        if (a == 0) {
-            *out = 0;
-            return true;
-        }
-        if (b == 63 && a == -1) {
-            *out = INT64_MIN;
-            return true;
-        }
-        /* Shifting a negative number left is undefined in C: multiply. */
-        if (b >= 63 || mul_overflows(a, (int64_t)1 << b))
-            return overflow(ev, pos);
-        *out = a * ((int64_t)1 << b);
-        return true;
-    case RShift:
-        if (b < 0)
-            return fail(ev, pos, "ValueError: negative shift count");
-        if (b > 63)
-            b = 63;
-        /* Python rounds down. C leaves >> of a negative number to the
-           compiler, so shift the non-negative -1 - a instead. */
-        *out = a >= 0 ? a >> b : -1 - ((-1 - a) >> b);
-        return true;
-    case BitAnd: *out = a & b; return true;
-    case BitOr:  *out = a | b; return true;
-    case BitXor: *out = a ^ b; return true;
-    case Div: case MatMult:
-        break;                  /* refused by eval_check() */
+    case Add: return NB_SLOT(nb_add);
+    case Sub: return NB_SLOT(nb_subtract);
+    case Mult: return NB_SLOT(nb_multiply);
+    case Mod: return NB_SLOT(nb_remainder);
+    case Pow: return NB_SLOT(nb_power);
+    case LShift: return NB_SLOT(nb_lshift);
+    case RShift: return NB_SLOT(nb_rshift);
+    case BitOr: return NB_SLOT(nb_or);
+    case BitXor: return NB_SLOT(nb_xor);
+    case BitAnd: return NB_SLOT(nb_and);
+    case FloorDiv: return NB_SLOT(nb_floor_divide);
+    case Div: case MatMult: break;      /* refused by eval_check() */
     }
-    return fail(ev, pos, "unsupported operator");
+    return NB_SLOT(nb_add);
 }
 
+/* A slot failed: report its error at this node. */
+static Object *raise(Eval *ev, Pos pos)
+{
+    fail(ev, pos, "%s", err_take());
+    return NULL;
+}
 
-/* An operator applied to two objects. At this lesson the evaluator itself
-   knows which types an operator works on: ints, and bools, which are ints. */
 static Object *binop(Eval *ev, Pos pos, Operator op, bool inplace, Object *a, Object *b)
 {
-    if (!is_int(a) || !is_int(b)) {
-        fail(ev, pos, "TypeError: unsupported operand type(s) for %s%s: '%s' and '%s'",
-             operator_symbol(op), inplace ? "=" : "", a->type->name, b->type->name);
-        return NULL;
-    }
-    int64_t r;
-    if (!int_binop(ev, pos, op, int_value(a), int_value(b), &r))
-        return NULL;
-    return int_new(r);
+    char name[4];
+    snprintf(name, sizeof name, "%s%s", operator_symbol(op), inplace ? "=" : "");
+    Object *r = binary_op(a, b, operator_slot(op), name);
+    return r ? r : raise(ev, pos);
 }
 
-static const char *cmp_symbol(CmpOperator op)
+static Object *compare(Eval *ev, Pos pos, CmpOperator op, Object *a, Object *b)
 {
-    static const char *const s[] = { "==", "!=", "<", "<=", ">", ">=", "is", "is not",
-                                     "in", "not in" };
-    return s[op];
+    static const CmpOp cmp[] = { [Eq] = CMP_EQ, [NotEq] = CMP_NE, [Lt] = CMP_LT,
+                                 [LtE] = CMP_LE, [Gt] = CMP_GT, [GtE] = CMP_GE };
+    if (op == Is || op == IsNot)        /* not a slot: the pointers */
+        return bool_from((a == b) == (op == Is));
+    Object *r = rich_compare(a, b, cmp[op]);
+    return r ? r : raise(ev, pos);
 }
 
-/* One comparison, into *result. is and is not compare the pointers. */
-static bool compare(Eval *ev, Pos pos, CmpOperator op, Object *a, Object *b, bool *result)
+/* is_true(), with an error reported at pos. */
+static bool truth(Eval *ev, Pos pos, Object *v, bool *out)
 {
-    if (op == Is || op == IsNot) {
-        *result = (a == b) == (op == Is);
-        return true;
-    }
-    if (is_int(a) && is_int(b)) {
-        int64_t x = int_value(a), y = int_value(b);
-        switch (op) {
-        case Eq: *result = x == y; return true;
-        case NotEq: *result = x != y; return true;
-        case Lt: *result = x < y; return true;
-        case LtE: *result = x <= y; return true;
-        case Gt: *result = x > y; return true;
-        case GtE: *result = x >= y; return true;
-        default: break;
-        }
-    }
-    /* Objects of other types are equal only to themselves, and have no
-       order. */
-    if (op == Eq || op == NotEq) {
-        *result = (a == b) == (op == Eq);
-        return true;
-    }
-    return fail(ev, pos, "TypeError: '%s' not supported between instances of '%s' and '%s'",
-                cmp_symbol(op), a->type->name, b->type->name);
-}
-
-/* Python's truth: None and 0 are false, other ints and types true. */
-static bool is_true(Object *o)
-{
-    if (o == None)
+    int t = is_true(v);
+    if (t < 0) {
+        raise(ev, pos);
         return false;
-    if (is_int(o))
-        return int_value(o) != 0;
+    }
+    *out = t;
     return true;
 }
 
@@ -492,6 +377,7 @@ static Object *eval_inner(Eval *ev, const Expr *e)
 {
     Object *a, *b, *r;
     int64_t v;
+    bool t;
     switch (e->kind) {
     case Constant_kind:
         switch (e->v.Constant.kind) {
@@ -530,59 +416,74 @@ static Object *eval_inner(Eval *ev, const Expr *e)
         a = eval(ev, e->v.UnaryOp.operand);
         if (!a)
             return NULL;
-        if (e->v.UnaryOp.op == Not) {
-            r = bool_from(!is_true(a));
-        } else if (!is_int(a)) {
-            fail(ev, e->pos, "TypeError: bad operand type for unary %s: '%s'",
-                 e->v.UnaryOp.op == USub ? "-" : e->v.UnaryOp.op == UAdd ? "+" : "~",
-                 a->type->name);
-            r = NULL;
-        } else if (e->v.UnaryOp.op == USub && int_value(a) == INT64_MIN) {
-            overflow(ev, e->pos);
-            r = NULL;
-        } else {
-            v = int_value(a);
-            r = int_new(e->v.UnaryOp.op == USub ? -v : e->v.UnaryOp.op == UAdd ? v : ~v);
+        switch (e->v.UnaryOp.op) {
+        case Not:
+            r = truth(ev, e->pos, a, &t) ? bool_from(!t) : NULL;
+            break;
+        case USub:
+            r = unary_op(a, NB_SLOT(nb_negative), "-");
+            break;
+        case UAdd:
+            r = unary_op(a, NB_SLOT(nb_positive), "+");
+            break;
+        default:
+            r = unary_op(a, NB_SLOT(nb_invert), "~");
+            break;
         }
         decref(a);
-        return r;
+        return r || ev->error ? r : raise(ev, e->pos);
     case BoolOp_kind:
         /* and: the first false operand, or the last; or: the first true
            one, or the last. The ones passed over are given back. */
         for (int i = 0; i < e->v.BoolOp.values.n; i++) {
             r = eval(ev, e->v.BoolOp.values.items[i]);
-            if (!r || i == e->v.BoolOp.values.n - 1 ||
-                (e->v.BoolOp.op == And) != is_true(r))
+            if (!r || i == e->v.BoolOp.values.n - 1)
+                return r;
+            if (!truth(ev, e->pos, r, &t)) {
+                decref(r);
+                return NULL;
+            }
+            if ((e->v.BoolOp.op == And) != t)
                 return r;
             decref(r);
         }
         return NULL;
-    case Compare_kind: {
-        /* a < b < c is a < b and b < c, with b evaluated once. */
-        bool result = true;
+    case Compare_kind:
+        /* a < b < c is a < b and b < c, with b evaluated once. The value
+           is the last comparison's, or the first false one's. */
         a = eval(ev, e->v.Compare.left);
         if (!a)
             return NULL;
-        for (int i = 0; i < e->v.Compare.ops.n && result; i++) {
+        r = NULL;
+        for (int i = 0; i < e->v.Compare.ops.n; i++) {
             b = eval(ev, e->v.Compare.comparators.items[i]);
-            if (!b || !compare(ev, e->pos, e->v.Compare.ops.items[i], a, b, &result)) {
-                decref(a);
-                if (b)
-                    decref(b);
-                return NULL;
-            }
+            if (b)
+                r = compare(ev, e->pos, e->v.Compare.ops.items[i], a, b);
             decref(a);
             a = b;
+            if (!r || i == e->v.Compare.ops.n - 1)
+                break;
+            if (!truth(ev, e->pos, r, &t) || !t) {
+                if (ev->error) {
+                    decref(r);
+                    r = NULL;
+                }
+                break;
+            }
+            decref(r);
+            r = NULL;
         }
-        decref(a);
-        return bool_from(result);
-    }
+        if (a)
+            decref(a);
+        return r;
     case IfExp_kind:
         a = eval(ev, e->v.IfExp.test);
         if (!a)
             return NULL;
-        bool t = is_true(a);
+        bool ok = truth(ev, e->pos, a, &t);
         decref(a);
+        if (!ok)
+            return NULL;
         return eval(ev, t ? e->v.IfExp.body : e->v.IfExp.orelse);
     case Call_kind:
         if (is_call_to(e, "print"))
@@ -623,9 +524,9 @@ static bool test(Eval *ev, const Expr *e, bool *out)
     Object *v = eval(ev, e);
     if (!v)
         return false;
-    *out = is_true(v);
+    bool ok = truth(ev, e->pos, v, out);
     decref(v);
-    return true;
+    return ok;
 }
 
 static Flow exec_inner(Eval *ev, const Stmt *s)

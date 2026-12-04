@@ -13,10 +13,8 @@ raise) or a negative power of a non-zero int (a float in CPython). Where
 neither happens, the reference must agree with CPython's eval() on the
 value or the exception, and minipy must print the same value or stop
 with the same exception and message. Comparisons and not give True or
-False; an operator on them gives an int in minipy, as bool has no
-operators of its own yet (lesson 7), so True & True prints 1, where
-CPython prints True. The check against CPython compares int() of the
-two, which sees past that. Where one
+False, and &, | and ^ of two bools a bool, as in CPython; every other
+operator on a bool gives an int. Where one
 happens, minipy must stop with its own error at that point. minipy runs
 with --refs, and every run must end with no object left alive and the
 static objects back to their starting counts.
@@ -94,7 +92,7 @@ def binop(op, a, b):
             raise ValueError("negative shift count")
         if a != 0 and b > 64:
             raise Stop("OverflowError: result does not fit in 64 bits")
-    return fit(int(eval(f"a {op} b")))
+    return fit(eval(f"a {op} b"))
 
 
 def ref(n):
@@ -110,7 +108,7 @@ def ref(n):
         a = ref(n[2])
         if n[1] == "not":
             return not a
-        return fit({"-": -a, "+": int(a), "~": ~a}[n[1]])
+        return fit({"-": -a, "+": +a, "~": ~a}[n[1]])
     if k == "cmp":
         a = ref(n[2][0])
         for op, e in zip(n[1], n[2][1:]):

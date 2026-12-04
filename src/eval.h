@@ -1,10 +1,12 @@
 /* The evaluator: run a syntax tree by walking it.
  *
- * At lesson 6 every value is an object (object.h): an int, a bool, None or
- * a type. eval() returns a new reference, which the caller must give back
- * with decref() when it is done with the value. Ints still hold 64 bits,
- * and where a result does not fit minipy stops with an OverflowError that
- * CPython would not raise. Before anything runs, eval_check() rejects the
+ * Every value is an object (object.h): an int, a bool, None,
+ * NotImplemented or a type. eval() returns a new reference, which the
+ * caller must give back with decref() when it is done with the value.
+ * What an operator does is up to the operands' types: the evaluator hands
+ * the operands to binary_op(), rich_compare() or is_true(). Ints still hold
+ * 64 bits, and where a result does not fit minipy stops with an
+ * OverflowError that CPython would not raise. Before anything runs, eval_check() rejects the
  * parts of the tree the evaluator cannot run yet, the way CPython compiles
  * a whole file before running any of it.
  */

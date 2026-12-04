@@ -18,8 +18,8 @@ import sys
 
 # Programs whose difference from CPython is intended at this lesson.
 EXPECTED = {
-    "bool-ops.py": "bool has no operators of its own yet: True & True is the int 1",
     "identity.py": "minipy makes a new int object for every constant and result",
+    "invert-bool.py": "CPython also warns, on stderr, that ~ on a bool is deprecated",
     "err-overflow-add.py": "minipy's ints are 64-bit; CPython's grow as needed",
     "err-overflow-mul.py": "minipy's ints are 64-bit; CPython's grow as needed",
     "err-overflow-power.py": "minipy's ints are 64-bit; CPython's grow as needed",

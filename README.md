@@ -6,10 +6,12 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-06` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-07` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
-(still 64-bit), `True` and `False`, `None`, and the types themselves.
+(still 64-bit), `True` and `False`, `None`, `NotImplemented`, and the
+types themselves. Operators, comparisons and truth are found in slots on
+the operands' types.
 
 ## Build and test
 
@@ -36,6 +38,7 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --refs examples/objects.py           # then count the objects left
 ./minipy --trace-eval examples/squares.py     # the evaluator's steps as JSON
 ./minipy --trace-heap examples/objects.py     # the objects as JSON
+./minipy --trace-ops examples/slots.py        # operators finding their slots
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -77,15 +80,29 @@ and a pointer to its type, and a type is an object too, whose type is
 `type`. Ints hold an `int64_t`. `True` and `False` are ints whose type is
 `bool`, and comparisons and `not` give them. `None` is the one object of
 type `NoneType`, and `print()` returns it. The names `int`, `bool` and
-`type` are the type objects, and `type(x)` returns the type of `x`. `is`
+`type` are the type objects, `NotImplemented` is the object of that name, and `type(x)` returns the type of `x`. `is`
 and `is not` compare objects by address. Every int literal and every
 result makes a new object, so `a is b` can be false for two equal ints
 where CPython, which shares small ints and constants, gives true.
 
-Operators work on ints and bools; on anything else they stop with
-CPython's `TypeError` messages. bool has no operators of its own yet, so
-`True & True` is the int `1` where CPython gives `True`. Objects of other
-types are equal only to themselves and cannot be ordered.
+Operators are not in the evaluator. Each type has a table of number
+slots (`NumberMethods` in `src/object.h`, a subset of CPython's
+`PyNumberMethods`) and a `richcompare` slot. `binary_op()` reads the
+operator's slot in the left operand's type, then in the right one's if
+the type or the function differs, and calls them in that order until one
+does not return `NotImplemented`; if both decline, it is CPython's
+`TypeError`. `rich_compare()` tries the left operand's `richcompare`,
+then the right one's with the operation swapped, and falls back to
+identity for `==` and `!=`. Truth is `None`, `False`, or the type's
+`nb_bool`. The int slots are in `src/intobject.c`. bool is a subclass of
+int: it sets only `nb_and`, `nb_xor` and `nb_or`, and `type_ready()` fills
+the rest of its slots from int's at start, so `True & True` is `True`
+and `True + True` is `2`, as in CPython.
+
+Not done yet: CPython's rule that a right operand whose type is a
+subclass of the left one's goes first (no minipy type needs it yet: bool's
+own slots hand mixed operands to int's), in-place slots (`x += 1` uses
+`nb_add`), and the deprecation warning CPython prints for `~True`.
 
 `and`, `or` and `x if c else y` work as in Python
 and return one of their operands. `//` and `%` round down, as Python's
@@ -101,8 +118,8 @@ Errors while running stop the program with
 
 - `NameError: name 'x' is not defined`, `ZeroDivisionError: division by
   zero`, `ZeroDivisionError: zero to a negative power`, `ValueError:
-  negative shift count`, and `TypeError` for an operator on the wrong
-  types, with CPython's messages;
+  negative shift count`, and `TypeError` when no slot takes the operands,
+  with CPython's messages;
 - `OverflowError: result does not fit in 64 bits` when a result, or the
   value of any part of an expression, is outside the 64-bit range. CPython
   does not raise it there: its ints grow as large as a result needs.
@@ -132,6 +149,10 @@ not count as references to their type, since the types are static.
 `--trace-heap` writes one JSON frame per expression's value, assignment,
 expression statement and variable released at the end: the variables,
 the objects they point at with their counts, and the type objects.
+
+`--trace-ops` writes one JSON frame per step of `binary_op()`: the
+operands, the slot read in each operand's type, the function called and
+what it returned.
 
 ## What the parser accepts
 
@@ -186,8 +207,8 @@ counted from 1, and minipy exits with status 1.
 `examples/NAME.py`, `NAME.expr.json` the expected `--trace-expr` output,
 `NAME.stmt.json` the expected `--trace-stmt` output, `NAME.decide.json`
 the expected `--trace-decide` output, `NAME.eval.json` the expected
-`--trace-eval` output and `NAME.heap.json` the expected `--trace-heap`
-output. The expected
+`--trace-eval` output, `NAME.heap.json` the expected `--trace-heap`
+output and `NAME.ops.json` the expected `--trace-ops` output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts

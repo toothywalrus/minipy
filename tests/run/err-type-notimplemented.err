@@ -1,0 +1,1 @@
+tests/run/err-type-notimplemented.py:1:7: error: TypeError: unsupported operand type(s) for +: 'NotImplementedType' and 'int'

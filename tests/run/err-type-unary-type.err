@@ -1,0 +1,1 @@
+tests/run/err-type-unary-type.py:1:7: error: TypeError: bad operand type for unary -: 'type'
