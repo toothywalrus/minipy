@@ -1,0 +1,267 @@
+{"frames": [
+{"caption": "statement(), at token 0: having looked at x, it parses a line of simple statements.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x", "c": "on"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"], "c": "new"}]}}
+]},
+{"caption": "simple_stmt(), at token 0: having looked at x, it parses an expression; what follows it decides the rest.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x", "c": "on"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"], "c": "new"}]}}
+]},
+{"caption": "atom(), at token 0: having looked at x, it parses a Name.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x", "c": "on"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"], "c": "new"}]}}
+]},
+{"caption": "primary(), at token 1: having looked at ., it parses an Attribute.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": ".", "c": "on"}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"], "c": "new"}]}}
+]},
+{"caption": "primary(), at token 3: having looked at [, it parses a Subscript.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "[", "c": "on"}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"], "c": "new"}]}}
+]},
+{"caption": "atom(), at token 4: having looked at 0, it parses a Constant.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0", "c": "on"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"], "c": "new"}]}}
+]},
+{"caption": "primary(), at token 5: having looked at ], it parses nothing more: return.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]", "c": "on"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"], "c": "new"}]}}
+]},
+{"caption": "primary(), at token 6: having looked at =, it parses nothing more: return.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "=", "c": "on"}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"], "c": "new"}]}}
+]},
+{"caption": "simple_stmt(), at token 6: having looked at =, it parses an Assign: the expression was a target.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "=", "c": "on"}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"], "c": "new"}]}}
+]},
+{"caption": "atom(), at token 7: having looked at f, it parses a Name.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f", "c": "on"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"], "c": "new"}]}}
+]},
+{"caption": "primary(), at token 8: having looked at (, it parses a Call.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "(", "c": "on"}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"], "c": "new"}]}}
+]},
+{"caption": "arguments(), at token 9: having looked at b, then ,, it parses a positional argument.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b", "c": "on"}, {"t": ",", "c": "new"}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"]},
+    {"v": ["arguments", "b, then ,", "a positional argument"], "c": "new"}]}}
+]},
+{"caption": "atom(), at token 9: having looked at b, it parses a Name.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b", "c": "on"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"]},
+    {"v": ["arguments", "b, then ,", "a positional argument"]},
+    {"v": ["atom", "b", "a Name"], "c": "new"}]}}
+]},
+{"caption": "primary(), at token 10: having looked at ,, it parses nothing more: return.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ",", "c": "on"}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"]},
+    {"v": ["arguments", "b, then ,", "a positional argument"]},
+    {"v": ["atom", "b", "a Name"]},
+    {"v": ["primary", ",", "nothing more: return"], "c": "new"}]}}
+]},
+{"caption": "arguments(), at token 11: having looked at a, then =, it parses a keyword argument.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a", "c": "on"}, {"t": "=", "c": "new"}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"]},
+    {"v": ["arguments", "b, then ,", "a positional argument"]},
+    {"v": ["atom", "b", "a Name"]},
+    {"v": ["primary", ",", "nothing more: return"]},
+    {"v": ["arguments", "a, then =", "a keyword argument"], "c": "new"}]}}
+]},
+{"caption": "atom(), at token 13: having looked at 1, it parses a Constant.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1", "c": "on"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"]},
+    {"v": ["arguments", "b, then ,", "a positional argument"]},
+    {"v": ["atom", "b", "a Name"]},
+    {"v": ["primary", ",", "nothing more: return"]},
+    {"v": ["arguments", "a, then =", "a keyword argument"]},
+    {"v": ["atom", "1", "a Constant"], "c": "new"}]}}
+]},
+{"caption": "primary(), at token 14: having looked at ), it parses nothing more: return.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")", "c": "on"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"]},
+    {"v": ["arguments", "b, then ,", "a positional argument"]},
+    {"v": ["atom", "b", "a Name"]},
+    {"v": ["primary", ",", "nothing more: return"]},
+    {"v": ["arguments", "a, then =", "a keyword argument"]},
+    {"v": ["atom", "1", "a Constant"]},
+    {"v": ["primary", ")", "nothing more: return"], "c": "new"}]}}
+]},
+{"caption": "primary(), at token 15: having looked at NEWLINE, it parses nothing more: return.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE", "c": "on"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"]},
+    {"v": ["arguments", "b, then ,", "a positional argument"]},
+    {"v": ["atom", "b", "a Name"]},
+    {"v": ["primary", ",", "nothing more: return"]},
+    {"v": ["arguments", "a, then =", "a keyword argument"]},
+    {"v": ["atom", "1", "a Constant"]},
+    {"v": ["primary", ")", "nothing more: return"]},
+    {"v": ["primary", "NEWLINE", "nothing more: return"], "c": "new"}]}}
+]},
+{"caption": "17 tokens, each read once; 18 choices, 2 of them after looking one token further.", "blocks": [
+  {"label": "tokens", "row": [{"t": "x"}, {"t": "."}, {"t": "y"}, {"t": "["}, {"t": "0"}, {"t": "]"}, {"t": "="}, {"t": "f"}, {"t": "("}, {"t": "b"}, {"t": ","}, {"t": "a"}, {"t": "="}, {"t": "1"}, {"t": ")"}, {"t": "NEWLINE"}, {"t": "ENDMARKER"}]},
+  {"label": "choices so far", "table": {"cols": ["function", "looked at", "chose"], "rows": [
+    {"v": ["statement", "x", "a line of simple statements"]},
+    {"v": ["simple_stmt", "x", "an expression; what follows it decides the rest"]},
+    {"v": ["atom", "x", "a Name"]},
+    {"v": ["primary", ".", "an Attribute"]},
+    {"v": ["primary", "[", "a Subscript"]},
+    {"v": ["atom", "0", "a Constant"]},
+    {"v": ["primary", "]", "nothing more: return"]},
+    {"v": ["primary", "=", "nothing more: return"]},
+    {"v": ["simple_stmt", "=", "an Assign: the expression was a target"]},
+    {"v": ["atom", "f", "a Name"]},
+    {"v": ["primary", "(", "a Call"]},
+    {"v": ["arguments", "b, then ,", "a positional argument"]},
+    {"v": ["atom", "b", "a Name"]},
+    {"v": ["primary", ",", "nothing more: return"]},
+    {"v": ["arguments", "a, then =", "a keyword argument"]},
+    {"v": ["atom", "1", "a Constant"]},
+    {"v": ["primary", ")", "nothing more: return"]},
+    {"v": ["primary", "NEWLINE", "nothing more: return"]}]}}
+]}
+]}

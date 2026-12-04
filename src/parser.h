@@ -14,7 +14,8 @@
 
 #define MAX_PARSE_DEPTH 1000    /* nested operators or elifs, before giving up */
 
-/* What the parser just did, for --trace-expr and --trace-stmt. */
+/* What the parser just did, for --trace-expr, --trace-stmt and
+   --trace-decide. */
 typedef enum {
     PSTEP_ENTER,    /* binary(min) was called */
     PSTEP_OPERAND,  /* an operand is ready: a name, a number, a call... */
@@ -25,7 +26,8 @@ typedef enum {
     PSTEP_RULE,     /* a statement function was called: rule */
     PSTEP_LAYOUT,   /* consumed a NEWLINE, INDENT or DEDENT: token */
     PSTEP_STMT,     /* built a statement: stmt */
-    PSTEP_RULE_END  /* the statement function rule returns */
+    PSTEP_RULE_END, /* the statement function rule returns */
+    PSTEP_DECIDE    /* chose one way on: rule, choice */
 } PStepKind;
 
 typedef struct Parser Parser;
@@ -35,7 +37,10 @@ typedef struct {
     int min_prec;       /* ENTER, LOOK, RETURN: the min_prec of this call */
     int prec;           /* LOOK: the operator's precedence, 0 if none */
     Expr *node;         /* OPERAND, BUILD, RETURN */
-    const char *rule;   /* RULE, RULE_END: the function's name */
+    const char *rule;   /* RULE, RULE_END, DECIDE: the function's name */
+    const char *choice; /* DECIDE: what it chose, having looked at the
+                           current token, and the next one if peeked */
+    bool peeked;        /* DECIDE */
     Token token;        /* LAYOUT */
     Stmt *stmt;         /* STMT */
 } PStep;
@@ -58,7 +63,7 @@ struct Parser {
     char error_buf[200];
     int error_line, error_col;
 
-    ParseHook hook;         /* optional, for --trace-expr and --trace-stmt */
+    ParseHook hook;         /* optional, for the --trace-* modes */
     void *hook_ctx;
 };
 

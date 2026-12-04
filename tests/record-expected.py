@@ -4,7 +4,8 @@
 
 tests/parse/NAME.ast and NAME.err from `minipy --ast`, and every
 tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
-`--trace-expr`, NAME.stmt.json from `--trace-stmt`) on examples/NAME.py.
+`--trace-expr`, NAME.stmt.json from `--trace-stmt`, NAME.decide.json from
+`--trace-decide`) on examples/NAME.py.
 A NAME.err left over from an input that no longer fails is reported, not
 removed. Review the diff before committing.
 """
@@ -13,7 +14,7 @@ import os
 import subprocess
 import sys
 
-MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt"}
+MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-decide"}
 
 
 def main():

@@ -28,6 +28,19 @@ static void step(Parser *p, PStep s)
         p->hook(p->hook_ctx, p, &s);
 }
 
+/* For --decisions and --trace-decide: the parser chose one way on, having
+   looked at the current token, and at the next one too if peeked. minipy
+   never goes back on a choice. */
+static void decide_peeked(Parser *p, const char *rule, const char *choice, bool peeked)
+{
+    step(p, (PStep){ .kind = PSTEP_DECIDE, .rule = rule, .choice = choice, .peeked = peeked });
+}
+
+static void decide(Parser *p, const char *rule, const char *choice)
+{
+    decide_peeked(p, rule, choice, false);
+}
+
 #if defined(__GNUC__)
 #define PRINTF_LIKE(fmt, args) __attribute__((format(printf, fmt, args)))
 #else
@@ -425,6 +438,7 @@ static Expr *atom(Parser *p)
         if (reject_unsupported(p))
             return NULL;
         if (at_keyword(p, "True") || at_keyword(p, "False") || at_keyword(p, "None")) {
+            decide(p, "atom", "a Constant");
             advance(p);
             Expr *e = new_expr(p, Constant_kind, t);
             e->v.Constant.kind = is_text(&t, "True") ? CONST_TRUE
@@ -433,19 +447,25 @@ static Expr *atom(Parser *p)
         }
         if (token_is_keyword(&t))
             return syntax_error(p);
+        decide(p, "atom", "a Name");
         advance(p);
         Expr *e = new_expr(p, Name_kind, t);
         e->v.Name.id = arena_strndup(p->arena, t.start, (size_t)t.len);
         return e;
     case TOK_NUMBER:
+        decide(p, "atom", "a Constant");
         return number(p);
     case TOK_STRING:
+        decide(p, "atom", "a Constant: one or more strings");
         return strings(p);
     case TOK_LPAR:
+        decide(p, "atom", "a parenthesized expression or a tuple");
         return group_or_tuple(p);
     case TOK_LSQB:
+        decide(p, "atom", "a List");
         return list_display(p);
     case TOK_LBRACE:
+        decide(p, "atom", "a Dict or a Set");
         return brace_display(p);
     case TOK_ELLIPSIS: {
         advance(p);
@@ -469,7 +489,11 @@ static bool arguments(Parser *p, Expr *call)
     while (!at(p, TOK_RPAR)) {
         if (reject_unsupported(p))
             goto fail;
-        if (at(p, TOK_NAME) && !token_is_keyword(&p->tok) && peek(p)->type == TOK_EQUAL) {
+        bool name = at(p, TOK_NAME) && !token_is_keyword(&p->tok);
+        bool keyword = name && peek(p)->type == TOK_EQUAL;
+        decide_peeked(p, "arguments", keyword ? "a keyword argument" : "a positional argument",
+                      name);
+        if (keyword) {
             Token name = advance(p);
             advance(p);                 /* the '=' */
             Expr *value = expression(p);
@@ -577,6 +601,8 @@ static Expr *primary(Parser *p)
     Token start = p->tok;
     Expr *e = atom(p);
     while (e) {
+        decide(p, "primary", at(p, TOK_DOT) ? "an Attribute" : at(p, TOK_LPAR) ? "a Call"
+                           : at(p, TOK_LSQB) ? "a Subscript" : "nothing more: return");
         if (accept(p, TOK_DOT)) {
             if (!at(p, TOK_NAME) || token_is_keyword(&p->tok))
                 return syntax_error(p);
@@ -1092,12 +1118,14 @@ static Stmt *simple_stmt(Parser *p)
 {
     Token start = p->tok;
     if (at_keyword(p, "pass") || at_keyword(p, "break") || at_keyword(p, "continue")) {
+        decide(p, "simple_stmt", "a Pass, Break or Continue");
         StmtKind kind = at_keyword(p, "pass") ? Pass_kind
                       : at_keyword(p, "break") ? Break_kind : Continue_kind;
         advance(p);
         return new_stmt(p, kind, start);
     }
     if (at_keyword(p, "return")) {
+        decide(p, "simple_stmt", "a Return");
         advance(p);
         Expr *value = NULL;
         if (starts_expression(p) && !(value = star_expressions(p)))
@@ -1109,16 +1137,22 @@ static Stmt *simple_stmt(Parser *p)
     if (reject_statement(p, unsupported_simple))
         return NULL;
 
+    decide(p, "simple_stmt", "an expression; what follows it decides the rest");
     Expr *e = star_expressions(p);
     if (!e)
         return NULL;
-    if (at(p, TOK_EQUAL))
+    if (at(p, TOK_EQUAL)) {
+        decide(p, "simple_stmt", "an Assign: the expression was a target");
         return assignment(p, start, e);
+    }
     for (size_t i = 0; i < sizeof aug_ops / sizeof aug_ops[0]; i++)
-        if (at(p, aug_ops[i].tok))
+        if (at(p, aug_ops[i].tok)) {
+            decide(p, "simple_stmt", "an AugAssign: the expression was its target");
             return aug_assignment(p, start, e, aug_ops[i].op);
+        }
     if (at(p, TOK_COLON))
         return unsupported(p, &p->tok, "annotations are");
+    decide(p, "simple_stmt", "an Expr statement");
     Stmt *s = new_stmt(p, Expr_kind, start);
     s->v.Expr.value = e;
     return s;
@@ -1328,18 +1362,23 @@ static Stmt *function_def(Parser *p)
 static bool statement(Parser *p, Vec *out)
 {
     Stmt *s;
-    if (at_keyword(p, "def"))
+    if (at_keyword(p, "def")) {
+        decide(p, "statement", "a FunctionDef");
         s = function_def(p);
-    else if (at_keyword(p, "if"))
+    } else if (at_keyword(p, "if")) {
+        decide(p, "statement", "an If");
         s = if_stmt(p);
-    else if (at_keyword(p, "while"))
+    } else if (at_keyword(p, "while")) {
+        decide(p, "statement", "a While");
         s = while_stmt(p);
-    else if (at(p, TOK_AT))
+    } else if (at(p, TOK_AT)) {
         s = unsupported(p, &p->tok, "decorators are");
-    else if (reject_statement(p, unsupported_compound))
+    } else if (reject_statement(p, unsupported_compound)) {
         s = NULL;
-    else
+    } else {
+        decide(p, "statement", "a line of simple statements");
         return simple_stmts(p, out);
+    }
     if (!s)
         return false;
     vec_push(out, s);

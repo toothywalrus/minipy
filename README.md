@@ -6,8 +6,10 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-03` minipy has a tokenizer and a parser: a file of statements
-(assignments, `if`, `while`, `def`, `return`) becomes a syntax tree.
+At `lesson-04` minipy has a tokenizer and a parser: a file of statements
+(assignments, `if`, `while`, `def`, `return`) becomes a syntax tree. The
+parser reads each token once and never goes back; `--decisions` shows the
+choices it makes and what each one looked at.
 
 ## Build and test
 
@@ -34,6 +36,8 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --ast-attrs examples/precedence.py   # the same, with positions
 ./minipy --trace-expr examples/precedence.py  # the expression parser's steps
 ./minipy --trace-stmt examples/countdown.py   # the statement parser's steps
+./minipy --decisions examples/assign.py       # the parser's choices
+./minipy --trace-decide examples/assign.py    # the same, as JSON
 ```
 
 `--tokens` prints in the format of `python3 -m tokenize -e`, so the two can
@@ -50,7 +54,10 @@ two can be diffed. `--trace-expr` writes one frame per step of the
 precedence-climbing loop: an operand read, an operator taken or left, a
 node built. `--trace-stmt` writes one frame per step of the statement
 parser: a statement function called, a NEWLINE, INDENT or DEDENT consumed,
-a statement built.
+a statement built. `--decisions` prints one line for each choice the parser
+makes about what comes next (in `statement()`, `simple_stmt()`, `atom()`,
+`primary()` and `arguments()`): the token it was at, the tokens it looked
+at, and what it chose. `--trace-decide` writes the same as JSON frames.
 
 ## What the parser accepts
 
@@ -58,7 +65,8 @@ Statements: expressions, assignments (`a = b = 1`, with names,
 attributes, subscripts, tuples and lists as targets), augmented
 assignments (`n += 1`), `pass`, `break`, `continue`, `return`, `if` with
 `elif` and `else`, `while` with `else`, and `def` with positional
-parameters and default values. Several simple statements may share a line
+parameters and default values. A chain of `elif` clauses may have at most
+1,000 of them; CPython has no fixed limit. Several simple statements may share a line
 with `;`, and a block may be on the header's line (`if x: y = 1`). It
 rejects, with "... not supported": `for`, `with`, `try`, `class`, `async`,
 `del`, `global`, `nonlocal`, `import`, `raise`, `assert`, decorators,
@@ -101,8 +109,9 @@ counted from 1, and minipy exits with status 1.
 `tests/cases/NAME.py` is an input; `NAME.out` is the expected output of
 `minipy --tokens`, and `NAME.err`, when present, the expected error.
 `tests/traces/NAME.json` is the expected `--trace` output for
-`examples/NAME.py`, `NAME.expr.json` the expected `--trace-expr` output
-and `NAME.stmt.json` the expected `--trace-stmt` output. The expected
+`examples/NAME.py`, `NAME.expr.json` the expected `--trace-expr` output,
+`NAME.stmt.json` the expected `--trace-stmt` output and `NAME.decide.json`
+the expected `--trace-decide` output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
