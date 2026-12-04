@@ -91,6 +91,29 @@ static void forget(ETrace *tr, const Expr *e)
     }
 }
 
+/* Drop the values of a statement's own expressions when the statement runs
+   again, as a loop body's statements do: the figure shows a value only once
+   eval() has computed it in this run of the statement. Statements nested in
+   its body forget theirs when they run. */
+static void forget_stmt(ETrace *tr, const Stmt *s)
+{
+    switch (s->kind) {
+    case Return_kind: if (s->v.Return.value) forget(tr, s->v.Return.value); break;
+    case Assign_kind:
+        forget_list(tr, s->v.Assign.targets);
+        forget(tr, s->v.Assign.value);
+        break;
+    case AugAssign_kind:
+        forget(tr, s->v.AugAssign.target);
+        forget(tr, s->v.AugAssign.value);
+        break;
+    case While_kind: forget(tr, s->v.While.test); break;
+    case If_kind: forget(tr, s->v.If.test); break;
+    case Expr_kind: forget(tr, s->v.Expr.value); break;
+    default: break;
+    }
+}
+
 /* ------------------------------------------------------------ labels */
 
 static const char *cmp_symbol(CmpOperator op)
@@ -366,6 +389,7 @@ void etrace_step(void *ctx, const Eval *ev, const EStep *s)
             tr->expressions++;
             return;
         }
+        forget_stmt(tr, s->stmt);
         tr->statements++;
         snprintf(caption, sizeof caption, "exec_stmt() runs the %s on line %d.",
                  stmt_kind_name(s->stmt->kind), s->stmt->pos.lineno);

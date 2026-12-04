@@ -231,7 +231,7 @@
  "calls": [{"t": "exec_stmt(While)"}, {"t": "exec_stmt(Expr)", "c": "on"}],
  "rows": [{"label": "variables", "items": [{"t": "n = 1"}]},
    {"label": "printed", "items": [{"t": "4"}]}],
- "trees": [{"t": "Expr", "c": "on", "k": [{"t": "Call print", "s": "= None", "e": "value", "k": [{"t": "BinOp *", "s": "= 4", "e": "", "k": [{"t": "Name n", "s": "= 2", "e": "left"}, {"t": "Name n", "s": "= 2", "e": "right"}]}]}]}]},
+ "trees": [{"t": "Expr", "c": "on", "k": [{"t": "Call print", "e": "value", "k": [{"t": "BinOp *", "e": "", "k": [{"t": "Name n", "e": "left"}, {"t": "Name n", "e": "right"}]}]}]}]},
 {"caption": "eval() looks up n: 1.",
  "lines": [
    {"pre": [], "indent": 0, "code": {"t": "n = 2"}, "post": []},
@@ -291,7 +291,7 @@
  "calls": [{"t": "exec_stmt(While)"}, {"t": "exec_stmt(AugAssign)", "c": "on"}],
  "rows": [{"label": "variables", "items": [{"t": "n = 1"}]},
    {"label": "printed", "items": [{"t": "4"}, {"t": "1"}]}],
- "trees": [{"t": "AugAssign", "s": "-=", "c": "on", "k": [{"t": "Name n", "s": "= 2", "e": "target"}, {"t": "Constant 1", "s": "= 1", "e": "value"}]}]},
+ "trees": [{"t": "AugAssign", "s": "-=", "c": "on", "k": [{"t": "Name n", "e": "target"}, {"t": "Constant 1", "e": "value"}]}]},
 {"caption": "eval() looks up n: 1.",
  "lines": [
    {"pre": [], "indent": 0, "code": {"t": "n = 2"}, "post": []},
@@ -301,7 +301,7 @@
  "calls": [{"t": "exec_stmt(While)"}, {"t": "exec_stmt(AugAssign)"}, {"t": "eval(Name n)", "c": "on"}],
  "rows": [{"label": "variables", "items": [{"t": "n = 1"}]},
    {"label": "printed", "items": [{"t": "4"}, {"t": "1"}]}],
- "trees": [{"t": "AugAssign", "s": "-=", "k": [{"t": "Name n", "s": "= 1", "e": "target", "c": "new"}, {"t": "Constant 1", "s": "= 1", "e": "value"}]}]},
+ "trees": [{"t": "AugAssign", "s": "-=", "k": [{"t": "Name n", "s": "= 1", "e": "target", "c": "new"}, {"t": "Constant 1", "e": "value"}]}]},
 {"caption": "eval() makes an int object for the constant: 1.",
  "lines": [
    {"pre": [], "indent": 0, "code": {"t": "n = 2"}, "post": []},

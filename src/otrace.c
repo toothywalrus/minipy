@@ -214,6 +214,9 @@ static void on_op(const OpStep *s)
         else if (!s->fn)
             snprintf(t, room, "w's type, %s, has NULL in %s: nothing to try there either.",
                      s->type->name, slot);
+        else if (!slot_fn(s->v->type, s->slot))
+            snprintf(t, room, "w's type, %s, has %s in %s, which is tried next, since "
+                     "v's has none.", s->type->name, fn_name((void (*)(void))s->fn), slot);
         else
             snprintf(t, room, "w's type, %s, has %s in %s, which will be tried if v's "
                      "declines.", s->type->name, fn_name((void (*)(void))s->fn), slot);
@@ -278,9 +281,9 @@ void otrace_end(OTrace *tr, const Eval *ev)
     char text[200];
     tr->stmt = NULL;
     tr->v = NULL;
-    snprintf(text, sizeof text, "%s after %d binary operations.",
+    snprintf(text, sizeof text, "%s after %d binary operation%s.",
              ev->error ? "The program stopped with an error" : "The program has ended",
-             tr->ops);
+             tr->ops, tr->ops == 1 ? "" : "s");
     frame(tr, text, (Marks){ 0 });
     fputs("\n]}\n", tr->out);
     op_hook = NULL;
