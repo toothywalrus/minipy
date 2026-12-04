@@ -246,9 +246,10 @@ not count as references to their type, since the types are static.
 expression statement and variable released at the end: the variables,
 the objects they point at with their counts, and the type objects.
 
-`--trace-ops` writes one JSON frame per step of `binary_op()`: the
-operands, the slot read in each operand's type, the function called and
-what it returned.
+`--trace-ops` writes one JSON frame per step of `binary_op()`, or of
+`inplace_op()` for `+=` and `*=`: the operands, the slot read in each
+operand's type, the function called and what it returned, and the
+sequence slot called when no number slot takes `+` or `*`.
 
 `--trace-int` writes one JSON frame per chunk of nine decimal digits read
 from an int literal, per column `x_add()` adds, and per digit folded into

@@ -4,8 +4,9 @@
 
 COUNT random operations on one list, xs, each of them valid: append,
 pop with and without an index, xs += a list, a tuple or a str, xs *= n,
-xs += xs, an item assigned or changed in place with +=, and xs replaced
-by xs + a list, by [v] * n, or by a display. Two checks:
+xs += xs, an item assigned, or changed with *= (items are ints and
+strs, and * by 1 or 2 works on both), and xs replaced by xs + a
+list, by [v] * n, or by a display. Two checks:
 
 1. Contents. The program prints xs after every operation; CPython and
    minipy (run with --refs, which must end with no object alive) must
@@ -79,9 +80,12 @@ def ops(rng, count):
         elif r < 0.78 and n < 100:
             out.append("xs += xs")
             n *= 2
-        elif r < 0.84 and n:
+        elif r < 0.82 and n:
             i = rng.randrange(-n, n)
             out.append(f"xs[{i}] = {rng.randint(0, 99)}")
+        elif r < 0.84 and n:
+            i = rng.randrange(-n, n)
+            out.append(f"xs[{i}] *= {rng.randint(1, 2)}")
         elif r < 0.87:
             out.append(f"xs = xs + [{items}]")
             n += k

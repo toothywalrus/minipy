@@ -299,6 +299,13 @@ static Object *sequence_repeat(SizeArgFunc f, Object *seq, Object *n)
     return f(seq, count);
 }
 
+static void seq_step(Object *v, Object *w, const TypeObject *type, const char *seq_slot,
+                     void (*fn)(void))
+{
+    op_step((OpStep){ .kind = OP_SEQUENCE, .v = v, .w = w, .type = type,
+                      .seq_slot = seq_slot, .seq_fn = fn });
+}
+
 static bool has_seq(const Object *o, size_t which)
 {
     const SequenceMethods *m = o->type->as_sequence;
@@ -313,13 +320,16 @@ Object *binary_op(Object *v, Object *w, size_t slot, const char *op_name)
        PyNumber_Add() and PyNumber_Multiply(). */
     if (r == NotImplemented && slot == NB_SLOT(nb_add) && has_seq(v, 0)) {
         decref(r);
+        seq_step(v, w, v->type, "sq_concat", (void (*)(void))v->type->as_sequence->sq_concat);
         return v->type->as_sequence->sq_concat(v, w);
     }
     if (r == NotImplemented && slot == NB_SLOT(nb_multiply) &&
         (has_seq(v, 1) || has_seq(w, 1))) {
         decref(r);
-        return has_seq(v, 1) ? sequence_repeat(v->type->as_sequence->sq_repeat, v, w)
-                             : sequence_repeat(w->type->as_sequence->sq_repeat, w, v);
+        Object *seq = has_seq(v, 1) ? v : w, *n = seq == v ? w : v;
+        SizeArgFunc f = seq->type->as_sequence->sq_repeat;
+        seq_step(v, w, seq->type, "sq_repeat", (void (*)(void))f);
+        return sequence_repeat(f, seq, n);
     }
     if (r == NotImplemented) {
         decref(r);
@@ -340,7 +350,8 @@ Object *inplace_op(Object *v, Object *w, size_t slot, const char *op_name)
 {
     if (slot != NB_SLOT(nb_add) && slot != NB_SLOT(nb_multiply))
         return binary_op(v, w, slot, op_name);
-    op_step((OpStep){ .kind = OP_START, .v = v, .w = w, .slot = slot, .op_name = op_name });
+    op_step((OpStep){ .kind = OP_START, .v = v, .w = w, .slot = slot, .op_name = op_name,
+                      .inplace = true });
     Object *r = binary_op1(v, w, slot);
     if (r != NotImplemented)
         return r;
@@ -348,15 +359,22 @@ Object *inplace_op(Object *v, Object *w, size_t slot, const char *op_name)
     const SequenceMethods *mv = v->type->as_sequence, *mw = w->type->as_sequence;
     if (slot == NB_SLOT(nb_add) && mv) {
         BinaryFunc f = mv->sq_inplace_concat ? mv->sq_inplace_concat : mv->sq_concat;
-        if (f)
+        if (f) {
+            seq_step(v, w, v->type, mv->sq_inplace_concat ? "sq_inplace_concat" : "sq_concat",
+                     (void (*)(void))f);
             return f(v, w);
+        }
     }
     if (slot == NB_SLOT(nb_multiply)) {
         if (mv) {
             SizeArgFunc f = mv->sq_inplace_repeat ? mv->sq_inplace_repeat : mv->sq_repeat;
-            if (f)
+            if (f) {
+                seq_step(v, w, v->type, mv->sq_inplace_repeat ? "sq_inplace_repeat"
+                                                              : "sq_repeat", (void (*)(void))f);
                 return sequence_repeat(f, v, w);
+            }
         } else if (mw && mw->sq_repeat) {      /* w is not changed: no in-place */
+            seq_step(v, w, w->type, "sq_repeat", (void (*)(void))mw->sq_repeat);
             return sequence_repeat(mw->sq_repeat, w, v);
         }
     }

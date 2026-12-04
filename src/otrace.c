@@ -187,8 +187,9 @@ static void on_op(const OpStep *s)
         tr->w = s->w;
         tr->result = NULL;
         tr->op_name = s->op_name;
-        snprintf(t, room, "the evaluator calls binary_op() with v = %s, w = %s and the "
-                 "offset of %s, the slot for %s.", v, w, slot, s->op_name);
+        tr->caller = s->inplace ? "inplace_op" : "binary_op";
+        snprintf(t, room, "the evaluator calls %s() with v = %s, w = %s and the "
+                 "offset of %s, the slot for %s.", tr->caller, v, w, slot, s->op_name);
         m.v = m.w = true;
         break;
     case OP_SLOT_V:
@@ -236,19 +237,25 @@ static void on_op(const OpStep *s)
                 snprintf(t, room, "%s(%s, %s) returns NotImplemented: it works only on "
                          "ints, so it declines.", fn_name((void (*)(void))s->fn), v, w);
             else
-                snprintf(t, room, "%s(%s, %s) returns %s, and binary_op() returns it.",
-                         fn_name((void (*)(void))s->fn), v, w, r);
+                snprintf(t, room, "%s(%s, %s) returns %s, and %s() returns it.",
+                         fn_name((void (*)(void))s->fn), v, w, r, tr->caller);
         }
         m.type = s->type;
         m.slot = s->slot;
         m.called = true;
         m.result = true;
         break;
+    case OP_SEQUENCE:
+        snprintf(t, room, "no number slot took the operands, so %s() calls the sequence "
+                 "slot %s of %s, %s, and returns what it returns.", tr->caller, s->seq_slot,
+                 s->type->name, fn_name(s->seq_fn));
+        m.v = m.w = true;
+        break;
     case OP_TYPE_ERROR:
         tr->result = NULL;
-        snprintf(t, room, "no type's function took the operands, so binary_op() raises "
+        snprintf(t, room, "no type's function took the operands, so %s() raises "
                  "TypeError: unsupported operand type(s) for %s: '%s' and '%s'.",
-                 s->op_name, s->v->type->name, s->w->type->name);
+                 tr->caller, s->op_name, s->v->type->name, s->w->type->name);
         m.v = m.w = true;
         break;
     }

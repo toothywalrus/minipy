@@ -384,6 +384,8 @@ typedef enum {
                        none, or the same function as v's */
     OP_CALLED,      /* fn(v, w) returned result (NotImplemented, a value,
                        or NULL) */
+    OP_SEQUENCE,    /* no number slot took + or *: the sequence slot seq_slot
+                       of type, seq_fn, is called instead */
     OP_TYPE_ERROR   /* both declined */
 } OpStepKind;
 
@@ -393,7 +395,11 @@ typedef struct {
     size_t slot;
     const char *op_name;
     BinaryFunc fn;
-    const TypeObject *type;     /* whose slot fn is (OP_SLOT_*, OP_CALLED) */
+    const TypeObject *type;     /* whose slot fn is (OP_SLOT_*, OP_CALLED,
+                                   OP_SEQUENCE) */
+    bool inplace;               /* OP_START: inplace_op(), not binary_op() */
+    const char *seq_slot;       /* OP_SEQUENCE: "sq_concat" and the like */
+    void (*seq_fn)(void);       /* OP_SEQUENCE: the function in it */
 } OpStep;
 
 extern void (*op_hook)(const OpStep *step);

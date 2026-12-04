@@ -16,6 +16,7 @@ typedef struct {
     const Stmt *stmt;           /* the statement running */
     Object *v, *w, *result;     /* the operands, and the last result */
     const char *op_name;        /* "+" */
+    const char *caller;         /* "binary_op" or, for += and *=, "inplace_op" */
     int frames, ops;
 } OTrace;
 
