@@ -1,0 +1,1 @@
+tests/run/err-slice.py:1:7: error: slices are not supported yet

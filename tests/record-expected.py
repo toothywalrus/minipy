@@ -19,7 +19,7 @@ import sys
 
 MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-decide",
          ".eval": "--trace-eval", ".heap": "--trace-heap", ".ops": "--trace-ops",
-         ".int": "--trace-int"}
+         ".int": "--trace-int", ".str": "--trace-str"}
 
 
 def main():
@@ -27,12 +27,12 @@ def main():
     for path in sorted(glob.glob("tests/parse/*.py")) + sorted(glob.glob("tests/run/*.py")):
         run_mode = path.startswith("tests/run/")
         run = subprocess.run([exe, path] if run_mode else [exe, "--ast", path],
-                             capture_output=True, text=True)
+                             capture_output=True)
         base = path[:-3]
-        with open(base + (".out" if run_mode else ".ast"), "w") as f:
-            f.write(run.stdout)
+        with open(base + (".out" if run_mode else ".ast"), "wb") as f:   # bytes: a str
+            f.write(run.stdout)                                           # may print any
         if run.stderr:
-            with open(base + ".err", "w") as f:
+            with open(base + ".err", "wb") as f:
                 f.write(run.stderr)
         elif os.path.exists(base + ".err"):
             print(f"{base}.err: no error any more; remove it")

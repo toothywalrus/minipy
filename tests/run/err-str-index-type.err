@@ -1,0 +1,1 @@
+tests/run/err-str-index-type.py:2:7: error: TypeError: string indices must be integers, not 'float'

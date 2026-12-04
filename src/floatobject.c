@@ -257,6 +257,44 @@ static Object *float_richcompare(Object *v, Object *w, CmpOp op)
     return incref(NotImplemented);
 }
 
+/* The value modulo 2**61 - 1, as for ints, so that hash(2.0) == hash(2):
+   CPython's _Py_HashDouble(). The double is m * 2**e with 0.5 <= m < 1;
+   m is taken 28 bits at a time, then the result is multiplied by 2**e,
+   which modulo 2**61 - 1 is a rotation. inf hashes to 314159 and -inf to
+   its negative; nan, which equals nothing, is hashed by identity. */
+#define HASH_BITS 61
+#define HASH_MODULUS (((uint64_t)1 << HASH_BITS) - 1)
+
+static int64_t float_hash(Object *self)
+{
+    double v = float_value(self), m;
+    int e, sign = 1;
+    uint64_t x = 0, y;
+    if (isinf(v))
+        return v > 0 ? 314159 : -314159;
+    if (isnan(v))
+        return hash_pointer(self);
+    m = frexp(v, &e);
+    if (m < 0) {
+        sign = -1;
+        m = -m;
+    }
+    while (m) {
+        x = ((x << 28) & HASH_MODULUS) | x >> (HASH_BITS - 28);
+        m *= 268435456.0;       /* 2**28 */
+        e -= 28;
+        y = (uint64_t)m;
+        m -= (double)y;
+        x += y;
+        if (x >= HASH_MODULUS)
+            x -= HASH_MODULUS;
+    }
+    e = e >= 0 ? e % HASH_BITS : HASH_BITS - 1 - ((-1 - e) % HASH_BITS);
+    x = ((x << e) & HASH_MODULUS) | x >> (HASH_BITS - e);
+    x = x * (uint64_t)(int64_t)sign;
+    return x == (uint64_t)-1 ? -2 : (int64_t)x;
+}
+
 static NumberMethods float_as_number = {
     .nb_add = float_add,
     .nb_subtract = float_sub,
@@ -273,7 +311,7 @@ static NumberMethods float_as_number = {
 TypeObject Float_Type = {
     .base = { 1, &Type_Type }, .name = "float",
     .dealloc = float_dealloc, .repr = float_repr_slot,
-    .as_number = &float_as_number, .richcompare = float_richcompare,
+    .as_number = &float_as_number, .richcompare = float_richcompare, .hash = float_hash,
 };
 
 #define SLOT(f) { (void (*)(void))f, #f }
@@ -281,6 +319,6 @@ const SlotName float_slot_names[] = {
     SLOT(float_dealloc), SLOT(float_repr_slot), SLOT(float_add), SLOT(float_sub),
     SLOT(float_mul), SLOT(float_div), SLOT(float_floor_div), SLOT(float_rem),
     SLOT(float_power), SLOT(float_neg), SLOT(float_pos), SLOT(float_bool),
-    SLOT(float_richcompare),
+    SLOT(float_richcompare), SLOT(float_hash),
     { NULL, NULL }
 };

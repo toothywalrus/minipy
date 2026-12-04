@@ -1,0 +1,1 @@
+tests/run/err-str-index.py:1:7: error: IndexError: string index out of range

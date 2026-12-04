@@ -72,20 +72,43 @@ static int none_bool(Object *self)
 
 static NumberMethods none_as_number = { .nb_bool = none_bool };
 
+/* None's hash is a constant in CPython since 3.12 (none_hash()). */
+static int64_t none_hash(Object *self)
+{
+    (void)self;
+    return 0xFCA86420;
+}
+
+/* Types and NotImplemented are hashed by identity, as CPython's default
+   tp_hash does: the address, turned so that its low bits, which are 0
+   for an aligned object, carry information. */
+int64_t hash_pointer(const void *p)
+{
+    uint64_t y = (uint64_t)(uintptr_t)p;
+    int64_t h = (int64_t)(y >> 4 | y << 60);
+    return h == -1 ? -2 : h;
+}
+
+static int64_t identity_hash(Object *self)
+{
+    return hash_pointer(self);
+}
+
 /* The type of every type, its own included. */
 TypeObject Type_Type = {
     .base = { 1, &Type_Type }, .name = "type",
-    .dealloc = static_dealloc, .repr = type_repr,
+    .dealloc = static_dealloc, .repr = type_repr, .hash = identity_hash,
 };
 
 TypeObject NoneType_Type = {
     .base = { 1, &Type_Type }, .name = "NoneType",
     .dealloc = static_dealloc, .repr = none_repr, .as_number = &none_as_number,
+    .hash = none_hash,
 };
 
 TypeObject NotImplementedType_Type = {
     .base = { 1, &Type_Type }, .name = "NotImplementedType",
-    .dealloc = static_dealloc, .repr = notimplemented_repr,
+    .dealloc = static_dealloc, .repr = notimplemented_repr, .hash = identity_hash,
 };
 
 Object None_Object = { 1, &NoneType_Type };
@@ -121,6 +144,10 @@ static void type_ready(TypeObject *type)
     COPYSLOT(dealloc);
     COPYSLOT(repr);
     COPYSLOT(richcompare);
+    COPYSLOT(hash);
+    COPYSLOT(str);
+    COPYSLOT(subscript);
+    COPYSLOT(as_sequence);
     if (type->as_number && base->as_number) {
         COPYNUM(nb_add);
         COPYNUM(nb_subtract);
@@ -143,8 +170,8 @@ static void type_ready(TypeObject *type)
 
 void objects_init(void)
 {
-    TypeObject *types[] = { &Type_Type, &Int_Type, &Bool_Type, &Float_Type, &NoneType_Type,
-                            &NotImplementedType_Type };
+    TypeObject *types[] = { &Type_Type, &Int_Type, &Bool_Type, &Float_Type, &Str_Type,
+                            &NoneType_Type, &NotImplementedType_Type };
     for (size_t i = 0; i < sizeof types / sizeof types[0]; i++)
         type_ready(types[i]);
 }
@@ -239,10 +266,41 @@ static Object *binary_op1(Object *v, Object *w, size_t slot)
     return incref(NotImplemented);
 }
 
+/* n * seq or seq * n, once the number slots have declined: n must be an
+   int, as in CPython's sequence_repeat(). */
+static Object *sequence_repeat(Object *seq, Object *n)
+{
+    int64_t count;
+    if (!is_int(n)) {
+        err_format("TypeError: can't multiply sequence by non-int of type '%s'", n->type->name);
+        return NULL;
+    }
+    if (!index_value(n, &count, "OverflowError"))
+        return NULL;
+    return seq->type->as_sequence->sq_repeat(seq, count);
+}
+
+static bool has_seq(const Object *o, size_t which)
+{
+    const SequenceMethods *m = o->type->as_sequence;
+    return m && (which == 0 ? m->sq_concat != NULL : m->sq_repeat != NULL);
+}
+
 Object *binary_op(Object *v, Object *w, size_t slot, const char *op_name)
 {
     op_step((OpStep){ .kind = OP_START, .v = v, .w = w, .slot = slot, .op_name = op_name });
     Object *r = binary_op1(v, w, slot);
+    /* No number slot took + or *: a sequence can, as in CPython's
+       PyNumber_Add() and PyNumber_Multiply(). */
+    if (r == NotImplemented && slot == NB_SLOT(nb_add) && has_seq(v, 0)) {
+        decref(r);
+        return v->type->as_sequence->sq_concat(v, w);
+    }
+    if (r == NotImplemented && slot == NB_SLOT(nb_multiply) &&
+        (has_seq(v, 1) || has_seq(w, 1))) {
+        decref(r);
+        return has_seq(v, 1) ? sequence_repeat(v, w) : sequence_repeat(w, v);
+    }
     if (r == NotImplemented) {
         decref(r);
         op_step((OpStep){ .kind = OP_TYPE_ERROR, .v = v, .w = w, .slot = slot,
@@ -300,7 +358,8 @@ Object *rich_compare(Object *v, Object *w, CmpOp op)
     }
 }
 
-/* Python's truth: the type's nb_bool if it has one; true otherwise. */
+/* Python's truth: the type's nb_bool if it has one, else whether its
+   length is not 0, as in CPython's PyObject_IsTrue(); true otherwise. */
 int is_true(Object *v)
 {
     if (v == True)
@@ -309,7 +368,57 @@ int is_true(Object *v)
         return 0;
     if (v->type->as_number && v->type->as_number->nb_bool)
         return v->type->as_number->nb_bool(v);
+    if (v->type->as_sequence && v->type->as_sequence->sq_length) {
+        int64_t n = v->type->as_sequence->sq_length(v);
+        return n < 0 ? -1 : n != 0;
+    }
     return 1;
+}
+
+/* ------------------------------------------- str(), len(), hash(), [] */
+
+Object *object_str(Object *o)
+{
+    if (o->type->str)
+        return o->type->str(o);
+    char *text = object_repr_alloc(o);
+    if (!text)
+        return NULL;
+    Object *s = str_from_utf8(text, (int64_t)strlen(text));
+    free(text);
+    return s;
+}
+
+int64_t object_length(Object *o)
+{
+    if (o->type->as_sequence && o->type->as_sequence->sq_length)
+        return o->type->as_sequence->sq_length(o);
+    err_format("TypeError: object of type '%s' has no len()", o->type->name);
+    return -1;
+}
+
+int64_t object_hash(Object *o)
+{
+    if (o->type->hash)
+        return o->type->hash(o);
+    err_format("TypeError: unhashable type: '%s'", o->type->name);
+    return -1;
+}
+
+Object *object_getitem(Object *o, Object *key)
+{
+    if (o->type->subscript)
+        return o->type->subscript(o, key);
+    err_format("TypeError: '%s' object is not subscriptable", o->type->name);
+    return NULL;
+}
+
+bool index_value(Object *key, int64_t *out, const char *error)
+{
+    if (int_as_int64(key, out))
+        return true;
+    err_format("%s: cannot fit 'int' into an index-sized integer", error);
+    return false;
 }
 
 /* -------------------------------------------------------------- --refs */
@@ -317,9 +426,9 @@ int is_true(Object *v)
 int static_objects_changed(char *buf, size_t size)
 {
     Object *statics[] = { &Type_Type.base, &Int_Type.base, &Bool_Type.base,
-                          &Float_Type.base, &NoneType_Type.base,
+                          &Float_Type.base, &Str_Type.base, &NoneType_Type.base,
                           &NotImplementedType_Type.base, None, True, False, NotImplemented };
-    const char *names[] = { "type", "int", "bool", "float", "NoneType", "NotImplementedType",
+    const char *names[] = { "type", "int", "bool", "float", "str", "NoneType", "NotImplementedType",
                             "None", "True", "False", "NotImplemented" };
     int n = 0;
     size_t used = 0;
@@ -340,12 +449,13 @@ int static_objects_changed(char *buf, size_t size)
 #define SLOT(f) { (void (*)(void))f, #f }
 static const SlotName object_slot_names[] = {
     SLOT(static_dealloc), SLOT(type_repr), SLOT(none_repr), SLOT(notimplemented_repr),
-    SLOT(none_bool), { NULL, NULL }
+    SLOT(none_bool), SLOT(none_hash), SLOT(identity_hash), { NULL, NULL }
 };
 
 const char *slot_function_name(void (*fn)(void))
 {
-    const SlotName *tables[] = { object_slot_names, int_slot_names, float_slot_names };
+    const SlotName *tables[] = { object_slot_names, int_slot_names, float_slot_names,
+                                 str_slot_names };
     for (size_t t = 0; t < sizeof tables / sizeof tables[0]; t++)
         for (const SlotName *s = tables[t]; s->name; s++)
             if (s->fn == fn)

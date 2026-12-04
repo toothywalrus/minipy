@@ -65,7 +65,18 @@ static bool fail(Eval *ev, Pos pos, const char *fmt, ...)
 #define MAX_LITERAL_DIGITS 4300
 
 /* The functions a program can call. They are not objects yet, so a call
-   names one directly, and the name alone is not a value. */
+   names one directly, and the name alone is not a value, except str and
+   type, which are also types. */
+static const char *const functions[] = { "print", "type", "len", "str", "repr", "hash" };
+
+static bool is_function(const char *name)
+{
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++)
+        if (strcmp(name, functions[i]) == 0)
+            return true;
+    return false;
+}
+
 static bool is_call_to(const Expr *e, const char *name)
 {
     return e->kind == Call_kind && e->v.Call.func->kind == Name_kind &&
@@ -114,22 +125,27 @@ static bool check_expr(Eval *ev, const Expr *e)
                             "conversion limits.", MAX_LITERAL_DIGITS, e->v.Constant.len);
             return true;
         case CONST_TRUE: case CONST_FALSE: case CONST_NONE: case CONST_FLOAT:
+        case CONST_STR:
             return true;
-        case CONST_STR: return fail(ev, e->pos, "strings are not supported yet");
         case CONST_ELLIPSIS: return fail(ev, e->pos, "'...' is not supported yet");
         }
         return true;
     case Name_kind:
-        if (strcmp(e->v.Name.id, "print") == 0)
-            return fail(ev, e->pos, "functions are not objects yet: print can only be called");
+        if (is_function(e->v.Name.id) && strcmp(e->v.Name.id, "str") != 0 &&
+            strcmp(e->v.Name.id, "type") != 0)
+            return fail(ev, e->pos, "functions are not objects yet: %s can only be called",
+                        e->v.Name.id);
         return true;
     case Call_kind:
         if (e->v.Call.keywords.n)
             return fail(ev, e->pos, "keyword arguments are not supported yet");
         if (is_call_to(e, "type") && e->v.Call.args.n != 1)
             return fail(ev, e->pos, "type() takes one argument here");
-        if (!is_call_to(e, "print") && !is_call_to(e, "type"))
-            return fail(ev, e->pos, "calls are not supported yet, except print() and type()");
+        if (is_call_to(e, "str") && e->v.Call.args.n > 1)
+            return fail(ev, e->pos, "str() takes at most one argument here");
+        if (e->v.Call.func->kind != Name_kind || !is_function(e->v.Call.func->v.Name.id))
+            return fail(ev, e->pos, "calls are not supported yet, except print(), type(), "
+                        "len(), str(), repr() and hash()");
         return check_list(ev, e->v.Call.args);
     case Dict_kind: case Set_kind: case List_kind: case Tuple_kind:
         return fail(ev, e->pos, "%s displays are not supported yet",
@@ -137,21 +153,25 @@ static bool check_expr(Eval *ev, const Expr *e)
                     e->kind == List_kind ? "list" : "tuple");
     case Attribute_kind:
         return fail(ev, e->pos, "attributes are not supported yet");
-    case Subscript_kind: case Slice_kind:
-        return fail(ev, e->pos, "subscripts are not supported yet");
+    case Subscript_kind:
+        if (e->v.Subscript.slice->kind == Slice_kind)
+            return fail(ev, e->pos, "slices are not supported yet");
+        return check_expr(ev, e->v.Subscript.value) && check_expr(ev, e->v.Subscript.slice);
+    case Slice_kind:
+        return fail(ev, e->pos, "slices are not supported yet");
     }
     return true;
 }
 
 static bool check_body(Eval *ev, StmtList body, int loops);
 
-/* A call names print or type directly, so a variable of that name would
+/* A call names its function directly, so a variable of that name would
    not change what the call does, as it would in Python. */
 static bool check_target(Eval *ev, const Expr *t)
 {
     if (t->kind != Name_kind)
         return fail(ev, t->pos, "only names can be assigned to yet");
-    if (strcmp(t->v.Name.id, "print") == 0 || strcmp(t->v.Name.id, "type") == 0)
+    if (is_function(t->v.Name.id))
         return fail(ev, t->pos, "assigning to '%s' is not supported yet", t->v.Name.id);
     return true;
 }
@@ -254,6 +274,8 @@ static Object *builtin(const char *name)
         return &Bool_Type.base;
     if (strcmp(name, "float") == 0)
         return &Float_Type.base;
+    if (strcmp(name, "str") == 0)
+        return &Str_Type.base;
     if (strcmp(name, "type") == 0)
         return &Type_Type.base;
     if (strcmp(name, "NotImplemented") == 0)
@@ -327,8 +349,8 @@ static bool truth(Eval *ev, Pos pos, Object *v, bool *out)
 
 static Object *eval(Eval *ev, const Expr *e);
 
-/* print(a, b): every argument is evaluated first, then their reprs are
-   written, separated by spaces. Returns None, like Python's. */
+/* print(a, b): every argument is evaluated first, then str() of each is
+   written as UTF-8, separated by spaces. Returns None, like Python's. */
 static Object *print(Eval *ev, const Expr *call)
 {
     ExprList args = call->v.Call.args;
@@ -347,22 +369,35 @@ static Object *print(Eval *ev, const Expr *call)
         }
     }
     /* One argument at a time, the separator first, as CPython writes
-       them: a repr that fails (an int past 4300 digits) stops print() with
-       what came before it already written. */
+       them: one that fails (an int past 4300 digits, a str holding a
+       surrogate) stops print() with what came before it already
+       written. */
     char line[256];
     int n = 0;
     bool ok = true;
     line[0] = '\0';
     for (int i = 0; i < args.n; i++) {
         char *text = NULL;
+        int64_t len = 0;
         if (ok) {
             if (i && ev->out)
                 fputc(' ', ev->out);
-            text = object_repr_alloc(values[i]);
+            /* str() of the value; for a type with no str slot that is its
+               repr, written without making a str object of it. */
+            if (values[i]->type->str) {
+                Object *s = object_str(values[i]);
+                if (s) {
+                    text = str_as_utf8(s, &len, true);
+                    decref(s);
+                }
+            } else {
+                text = object_repr_alloc(values[i]);
+                len = text ? (int64_t)strlen(text) : 0;
+            }
             ok = text != NULL;
         }
         if (text && ev->out)
-            fputs(text, ev->out);
+            fwrite(text, 1, (size_t)len, ev->out);
         if (text && n < (int)sizeof line)   /* the trace's copy may be cut short */
             n += snprintf(line + n, sizeof line - (size_t)n, "%s%s", i ? " " : "", text);
         free(text);
@@ -377,6 +412,47 @@ static Object *print(Eval *ev, const Expr *call)
     return incref(None);
 }
 
+/* len(), str(), repr() and hash() of one argument, already evaluated. */
+static Object *call_builtin(const char *name, Object *a)
+{
+    if (strcmp(name, "type") == 0)
+        return incref(&a->type->base);
+    if (strcmp(name, "str") == 0)
+        return object_str(a);
+    if (strcmp(name, "repr") == 0) {
+        char *text = object_repr_alloc(a);
+        if (!text)
+            return NULL;
+        Object *r = str_from_utf8(text, (int64_t)strlen(text));
+        free(text);
+        return r;
+    }
+    int64_t n = strcmp(name, "len") == 0 ? object_length(a) : object_hash(a);
+    if (n == -1)
+        return NULL;
+    return int_new(n);
+}
+
+static Object *call(Eval *ev, const Expr *e)
+{
+    const char *name = e->v.Call.func->v.Name.id;
+    ExprList args = e->v.Call.args;
+    if (strcmp(name, "print") == 0)
+        return print(ev, e);
+    if (strcmp(name, "str") == 0 && args.n == 0)
+        return str_from_utf8("", 0);
+    if (args.n != 1) {          /* type() and str() were checked before */
+        fail(ev, e->pos, "TypeError: %s() takes exactly one argument (%d given)", name, args.n);
+        return NULL;
+    }
+    Object *a = eval(ev, args.items[0]);
+    if (!a)
+        return NULL;
+    Object *r = call_builtin(name, a);
+    decref(a);
+    return r ? r : raise(ev, e->pos);
+}
+
 static Object *eval_inner(Eval *ev, const Expr *e)
 {
     Object *a, *b, *r;
@@ -388,6 +464,9 @@ static Object *eval_inner(Eval *ev, const Expr *e)
         case CONST_FALSE: return incref(False);
         case CONST_NONE: return incref(None);
         case CONST_FLOAT: return float_new(e->v.Constant.f);
+        case CONST_STR:
+            /* A new str each time, as the ints: see "Where minipy differs". */
+            return str_from_utf8(e->v.Constant.s, e->v.Constant.len);
         default:
             /* A new int object each time: see "Where minipy differs". */
             r = int_from_decimal(e->v.Constant.s, e->v.Constant.len);
@@ -490,15 +569,20 @@ static Object *eval_inner(Eval *ev, const Expr *e)
             return NULL;
         return eval(ev, t ? e->v.IfExp.body : e->v.IfExp.orelse);
     case Call_kind:
-        if (is_call_to(e, "print"))
-            return print(ev, e);
-        /* type(x): the type of x, which is an object like any other. */
-        a = eval(ev, e->v.Call.args.items[0]);
+        return call(ev, e);
+    case Subscript_kind:
+        a = eval(ev, e->v.Subscript.value);
         if (!a)
             return NULL;
-        r = incref(&a->type->base);
+        b = eval(ev, e->v.Subscript.slice);
+        if (!b) {
+            decref(a);
+            return NULL;
+        }
+        r = object_getitem(a, b);
         decref(a);
-        return r;
+        decref(b);
+        return r ? r : raise(ev, e->pos);
     default:
         /* Displays, attributes...: refused by eval_check(). */
         fail(ev, e->pos, "cannot evaluate %s", expr_kind_name(e->kind));

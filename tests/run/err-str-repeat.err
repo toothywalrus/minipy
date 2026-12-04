@@ -1,0 +1,1 @@
+tests/run/err-str-repeat.py:1:7: error: TypeError: can't multiply sequence by non-int of type 'float'

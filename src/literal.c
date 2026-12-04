@@ -102,19 +102,24 @@ const char *decode_string(Arena *a, const char *text, int len, char **out, int *
     return NULL;
 }
 
-/* Whether repr() shows a non-ASCII character as it is. Python asks the
-   Unicode database (str.isprintable); minipy knows only the Latin-1 range
-   exactly, plus the common invisible characters above it, and calls every
-   other character printable. */
+#include "printable.h"
+
+/* Whether repr() shows a character as it is: Python's str.isprintable(),
+   which asks the Unicode database. printable.h is a snapshot of the
+   database's answer, as ranges of the code points that are not; a binary
+   search finds whether cp is in one. */
 static bool printable(unsigned cp)
 {
-    if (cp < 0x100)
-        return cp > 0xA0 && cp != 0xAD;
-    if ((cp >= 0x2000 && cp <= 0x200F) || (cp >= 0x2028 && cp <= 0x202F) ||
-        (cp >= 0x205F && cp <= 0x206F) || cp == 0x3000 || cp == 0xFEFF ||
-        (cp >= 0xD800 && cp <= 0xF8FF) || (cp >= 0xFFF9 && cp <= 0xFFFB) ||
-        cp == 0xFFFE || cp == 0xFFFF || cp >= 0xF0000)
-        return false;
+    size_t lo = 0, hi = sizeof not_printable / sizeof not_printable[0];
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (cp < not_printable[mid].first)
+            hi = mid;
+        else if (cp > not_printable[mid].last)
+            lo = mid + 1;
+        else
+            return false;
+    }
     return true;
 }
 

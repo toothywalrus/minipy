@@ -941,10 +941,33 @@ static NumberMethods bool_as_number = {
     .nb_or = bool_or,
 };
 
+/* Python's hash of a number is its value modulo the prime P = 2**61 - 1,
+   with the int's sign, so that equal ints, floats and bools hash alike,
+   and -1, which means an error, becomes -2. CPython's long_hash(): taking
+   the digits from the top, x * 2**30 modulo P is a rotation of x's 61
+   bits by 30. */
+#define HASH_BITS 61
+#define HASH_MODULUS (((uint64_t)1 << HASH_BITS) - 1)
+
+static int64_t int_hash(Object *self)
+{
+    int64_t n = ndigits(self);
+    const digit *d = digits_of(self);
+    uint64_t x = 0;
+    for (int64_t i = n; i-- > 0;) {
+        x = ((x << INT_SHIFT) & HASH_MODULUS) | x >> (HASH_BITS - INT_SHIFT);
+        x += d[i];
+        if (x >= HASH_MODULUS)
+            x -= HASH_MODULUS;
+    }
+    int64_t h = is_negative(self) ? -(int64_t)x : (int64_t)x;
+    return h == -1 ? -2 : h;
+}
+
 TypeObject Int_Type = {
     .base = { 1, &Type_Type }, .name = "int",
     .dealloc = int_dealloc, .repr = int_repr,
-    .as_number = &int_as_number, .richcompare = int_richcompare,
+    .as_number = &int_as_number, .richcompare = int_richcompare, .hash = int_hash,
 };
 
 /* bool's objects are static: its dealloc is static_dealloc(), not the
@@ -960,7 +983,7 @@ IntObject False_Object = { { 1, &Bool_Type }, 0, { 0 } };
 
 #define SLOT(f) { (void (*)(void))f, #f }
 const SlotName int_slot_names[] = {
-    SLOT(int_dealloc), SLOT(int_repr), SLOT(bool_repr),
+    SLOT(int_dealloc), SLOT(int_repr), SLOT(bool_repr), SLOT(int_hash),
     SLOT(int_add), SLOT(int_sub), SLOT(int_mul), SLOT(int_remainder), SLOT(int_power),
     SLOT(int_negative), SLOT(int_positive), SLOT(int_bool), SLOT(int_invert),
     SLOT(int_lshift), SLOT(int_rshift), SLOT(int_and), SLOT(int_xor), SLOT(int_or),

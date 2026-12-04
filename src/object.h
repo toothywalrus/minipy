@@ -34,6 +34,9 @@ typedef struct {
 typedef Object *(*BinaryFunc)(Object *a, Object *b);
 typedef Object *(*UnaryFunc)(Object *a);
 typedef int (*InquiryFunc)(Object *a);          /* 1, 0, or -1 on error */
+typedef int64_t (*LenFunc)(Object *a);          /* -1 on error */
+typedef int64_t (*HashFunc)(Object *a);         /* -1 on error */
+typedef Object *(*SizeArgFunc)(Object *a, int64_t n);
 
 /* The comparisons, in CPython's order (Py_LT to Py_GE). */
 typedef enum { CMP_LT, CMP_LE, CMP_EQ, CMP_NE, CMP_GT, CMP_GE } CmpOp;
@@ -61,6 +64,15 @@ typedef struct {
     BinaryFunc nb_true_divide;
 } NumberMethods;
 
+/* The sequence slots, as in CPython's PySequenceMethods, minus the ones
+   minipy has no use for yet. binary_op() falls back on sq_concat for +
+   and on sq_repeat for *, as PyNumber_Add() and PyNumber_Multiply() do. */
+typedef struct {
+    LenFunc sq_length;
+    BinaryFunc sq_concat;
+    SizeArgFunc sq_repeat;
+} SequenceMethods;
+
 /* What every type provides. A NULL slot is filled from base_type by
    type_ready(), so a subclass has its base's behaviour unless it says
    otherwise. */
@@ -72,7 +84,11 @@ struct TypeObject {
     int (*repr)(Object *self, char *buf, size_t size);  /* like snprintf;
                                    -1 with an error set and buf "" if it fails */
     NumberMethods *as_number;   /* NULL: no number slots at all */
+    SequenceMethods *as_sequence;   /* NULL: not a sequence */
+    BinaryFunc subscript;       /* o[key]: CPython's mp_subscript */
     RichCmpFunc richcompare;
+    HashFunc hash;              /* NULL: unhashable */
+    UnaryFunc str;              /* str(o); NULL: the repr */
     bool ready;
 };
 
@@ -105,7 +121,27 @@ typedef struct {
     double value;
 } FloatObject;
 
-extern TypeObject Type_Type, Int_Type, Bool_Type, Float_Type, NoneType_Type,
+/* A str: the header, the length in code points, the hash once computed,
+   and how many bytes each code point takes, then the code points
+   themselves in one block with the header, as in CPython's compact
+   strings (PEP 393): one byte each if every code point is below 256, two
+   if every one is below 65536, four otherwise; and a 0 after the last.
+   ascii says every code point is below 128. */
+typedef struct {
+    Object base;
+    int64_t length;
+    int64_t hash;               /* -1 until hash() computes it */
+    uint8_t kind;               /* 1, 2 or 4 */
+    bool ascii;
+} StrObject;
+
+/* The code points of a str, right after its header. */
+static inline void *str_data(const Object *o)
+{
+    return (void *)((StrObject *)o + 1);
+}
+
+extern TypeObject Type_Type, Int_Type, Bool_Type, Float_Type, Str_Type, NoneType_Type,
     NotImplementedType_Type;
 
 /* The static objects: made by the C compiler, never freed. True and False
@@ -126,6 +162,37 @@ Object *float_new(double value);        /* a new reference */
 /* The int whose decimal digits are s[0..len), or NULL with an error set:
    a ValueError past 4300 digits, CPython's default limit. */
 Object *int_from_decimal(const char *s, int len);
+
+/* A str from UTF-8 text: s[0..len). A new reference. */
+Object *str_from_utf8(const char *s, int64_t len);
+
+/* The str's text as UTF-8 in a new malloc()ed string of *len bytes. With
+   strict set, it is encoded as CPython 3.15 writes to stdout, in UTF-8
+   mode with the surrogateescape error handler: U+DC80 to U+DCFF become
+   the bytes 0x80 to 0xFF, and any other surrogate is a UnicodeEncodeError
+   (NULL). With strict unset, surrogates are encoded as other code points
+   are, for repr(). */
+char *str_as_utf8(const Object *o, int64_t *len, bool strict);
+
+/* The code point at index i of a str. */
+uint32_t str_read(const Object *o, int64_t i);
+
+/* Python's str(o), len(o), hash(o) and o[key]: a new reference, or NULL
+   (-1 for len and hash) with an error set. */
+Object *object_str(Object *o);
+int64_t object_length(Object *o);
+int64_t object_hash(Object *o);
+Object *object_getitem(Object *o, Object *key);
+
+/* An int used as an index or a count: its value, or false with an error
+   set if it does not fit in 64 bits, of type error ("IndexError" or
+   "OverflowError"), as CPython's PyNumber_AsSsize_t(). key must be an
+   int. */
+bool index_value(Object *key, int64_t *out, const char *error);
+
+/* The hash of a pointer, for objects hashed by identity, as CPython's
+   Py_HashPointer(). */
+int64_t hash_pointer(const void *p);
 
 /* The int as a C double, rounded to nearest; false with an OverflowError
    set if it is too large. */
@@ -166,6 +233,11 @@ bool type_is_subtype(const TypeObject *sub, const TypeObject *t);
 static inline bool is_int(const Object *o)
 {
     return type_is_subtype(o->type, &Int_Type);
+}
+
+static inline bool is_str(const Object *o)
+{
+    return o->type == &Str_Type;
 }
 
 static inline bool is_float(const Object *o)
@@ -221,6 +293,7 @@ typedef struct {
 
 extern const SlotName int_slot_names[];    /* intobject.c */
 extern const SlotName float_slot_names[];  /* floatobject.c */
+extern const SlotName str_slot_names[];    /* strobject.c */
 
 /* Called after a heap object is made and before one is freed, for the
    heap trace. NULL when nothing is tracing. */
@@ -273,5 +346,27 @@ typedef struct {
 } IntStep;
 
 extern void (*int_hook)(const IntStep *step);
+
+/* What the str code does, for the --trace-str figure. NULL when nothing
+   is tracing. */
+typedef enum {
+    STR_DECODE,     /* str_from_utf8() read utf8[0..utf8_len): its code
+                       points have the largest maxchar, so the new str,
+                       result, has that kind; result is filled */
+    STR_CONCAT,     /* a + b: result is allocated with the larger kind
+                       and filled, a's part widened if it must be */
+    STR_HASH,       /* hash(a): computed, or read from the cache */
+} StrStepKind;
+
+typedef struct {
+    StrStepKind kind;
+    const Object *a, *b, *result;
+    const char *utf8;
+    int64_t utf8_len;
+    uint32_t maxchar;
+    bool cached;
+} StrStep;
+
+extern void (*str_hook)(const StrStep *step);
 
 #endif

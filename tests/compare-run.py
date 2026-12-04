@@ -6,12 +6,15 @@
 exception, message and line. Two parts of CPython's messages are left out
 of the comparison: the "SyntaxError: " in front of errors found before the
 program runs (minipy's parser and checker do not print it), and the
-"Did you mean: ...?" that CPython adds to some NameErrors. Anything else
+"Did you mean: ...?" that CPython adds to some NameErrors. CPython runs
+with PYTHONHASHSEED=0, which keys its str hash with 0, as minipy's is
+keyed. Anything else
 is a difference. Each program that differs on purpose is listed in
 EXPECTED with the reason; the script fails only on a difference that is
 not listed there.
 """
 import glob
+import os
 import re
 import subprocess
 import sys
@@ -21,11 +24,11 @@ EXPECTED = {
     "identity.py": "minipy makes a new int object for every constant and result",
     "invert-bool.py": "CPython also warns, on stderr, that ~ on a bool is deprecated",
     "err-complex.py": "a negative number to a fractional power is complex; minipy has no complex numbers",
-    "err-string.py": "no strings yet",
+    "err-slice.py": "no slices yet",
     "err-def.py": "no functions yet",
-    "err-call.py": "no calls yet but print() and type()",
+    "err-call.py": "no calls yet but print(), type(), len(), str(), repr() and hash()",
     "err-print-name.py": "functions are not objects yet",
-    "err-assign-type.py": "a call names print or type directly, so they cannot be assigned to",
+    "err-assign-type.py": "a call names its function directly, so the name cannot be assigned to",
 }
 
 
@@ -52,8 +55,9 @@ def main():
     counts = {"same": 0, "expected": 0, "DIFFERS": 0}
     for path in sorted(glob.glob("tests/run/*.py")):
         name = path.split("/")[-1]
-        py = subprocess.run(["python3", path], capture_output=True, text=True)
-        mp = subprocess.run([exe, path], capture_output=True, text=True)
+        py = subprocess.run(["python3", path], capture_output=True, text=True, errors="surrogateescape",
+                            env=dict(os.environ, PYTHONHASHSEED="0"))
+        mp = subprocess.run([exe, path], capture_output=True, text=True, errors="surrogateescape")
         same = py.stdout == mp.stdout and cpython_error(py.stderr) == minipy_error(mp.stderr)
         if same:
             kind = "same"

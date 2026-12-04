@@ -1,1 +1,1 @@
-tests/run/err-call.py:1:5: error: calls are not supported yet, except print() and type()
+tests/run/err-call.py:1:5: error: calls are not supported yet, except print(), type(), len(), str(), repr() and hash()

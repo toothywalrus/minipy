@@ -4,9 +4,9 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
 
 SRC = src/main.c src/tokenizer.c src/trace.c src/arena.c src/ast.c src/literal.c \
-      src/parser.c src/ptrace.c src/strace.c src/dtrace.c src/eval.c src/etrace.c src/htrace.c src/otrace.c src/itrace.c src/object.c src/intobject.c src/floatobject.c
-HDR = src/token.h src/tokenizer.h src/trace.h src/arena.h src/ast.h src/literal.h \
-      src/parser.h src/ptrace.h src/strace.h src/dtrace.h src/eval.h src/etrace.h src/htrace.h src/otrace.h src/itrace.h src/object.h
+      src/parser.c src/ptrace.c src/strace.c src/dtrace.c src/eval.c src/etrace.c src/htrace.c src/otrace.c src/itrace.c src/utrace.c src/object.c src/intobject.c src/floatobject.c src/strobject.c
+HDR = src/token.h src/tokenizer.h src/trace.h src/arena.h src/ast.h src/literal.h src/printable.h \
+      src/parser.h src/ptrace.h src/strace.h src/dtrace.h src/eval.h src/etrace.h src/htrace.h src/otrace.h src/itrace.h src/utrace.h src/object.h
 
 minipy: $(SRC) $(HDR)
 	$(CC) $(CFLAGS) -o $@ $(SRC)
@@ -53,6 +53,10 @@ fuzz-int: minipy
 # Random doubles: minipy's float repr against CPython's.
 fuzz-float: minipy
 	for seed in 1 2 3; do python3 tests/fuzz-float.py ./minipy $$seed 20000 || exit 1; done
+
+# Random strs of every kind: repr, len, hash, +, *, indexing, comparisons.
+fuzz-str: minipy
+	for seed in 1 2 3; do python3 tests/fuzz-str.py ./minipy $$seed 400 || exit 1; done
 
 # Rewrite the expected parser outputs (tests/parse), program outputs
 # (tests/run) and traces (tests/traces) from the current build. Review the diff.

@@ -1,0 +1,1 @@
+tests/run/err-len-args.py:1:7: error: TypeError: len() takes exactly one argument (2 given)

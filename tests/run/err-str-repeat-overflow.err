@@ -1,0 +1,1 @@
+tests/run/err-str-repeat-overflow.py:1:7: error: OverflowError: repeated string is too long

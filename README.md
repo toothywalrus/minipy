@@ -6,11 +6,11 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-08` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-09` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
-of any size, floats, `True` and `False`, `None`, `NotImplemented`, and the
-types themselves. Operators, comparisons and truth are found in slots on
+of any size, floats, strs, `True` and `False`, `None`, `NotImplemented`,
+and the types themselves. Operators, comparisons and truth are found in slots on
 the operands' types.
 
 ## Build and test
@@ -27,6 +27,7 @@ make compare-run  # every tests/run program through minipy and CPython
 make fuzz-eval  # random number expressions through both evaluators
 make fuzz-int   # random large ints through both: + - * // % & | ^ << >> /
 make fuzz-float # random doubles: minipy's float repr against CPython's
+make fuzz-str   # random strs of every kind through both
 make expected   # rewrite tests/parse, tests/run and tests/traces; review the diff
 ```
 
@@ -42,6 +43,7 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-heap examples/objects.py     # the objects as JSON
 ./minipy --trace-ops examples/slots.py        # operators finding their slots
 ./minipy --trace-int examples/bigint.py       # the digit loops of big ints
+./minipy --trace-str examples/strings.py      # strs built and hashed
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -99,8 +101,9 @@ the type or the function differs, and calls them in that order until one
 does not return `NotImplemented`; if both decline, it is CPython's
 `TypeError`. `rich_compare()` tries the left operand's `richcompare`,
 then the right one's with the operation swapped, and falls back to
-identity for `==` and `!=`. Truth is `None`, `False`, or the type's
-`nb_bool`. The int slots are in `src/intobject.c`. bool is a subclass of
+identity for `==` and `!=`. Truth is `None`, `False`, the type's
+`nb_bool`, or, for a type with a length and no `nb_bool`, whether the
+length is not 0. The int slots are in `src/intobject.c`. bool is a subclass of
 int: it sets only `nb_and`, `nb_xor` and `nb_or`, and `type_ready()` fills
 the rest of its slots from int's at start, so `True & True` is `True`
 and `True + True` is `2`, as in CPython.
@@ -126,6 +129,33 @@ Comparisons of an int with a float are exact, as in CPython. A negative
 number to a fractional power, a complex number in CPython, stops minipy
 with an error.
 
+A str (`src/strobject.c`) is immutable: its length in code points, its
+hash, and its code points in the same block as the header, one byte each
+if all are below 256, two if all are below 65536, four otherwise, as
+CPython's compact strs store them (PEP 393). A literal's UTF-8 is read
+into the narrowest of the three; `+` makes a str of the wider of its
+operands' kinds. `len()`, indexing with an int (negative from the end),
+`+`, `*` by an int, comparisons code point by code point, `str()`,
+`repr()` and truth work as in CPython; `+` and `*` reach the str's
+sequence slots (`sq_concat`, `sq_repeat`) when no number slot takes the
+operands, as in CPython's `PyNumber_Add()` and `PyNumber_Multiply()`.
+`repr()` escapes the characters that Python's `str.isprintable()` says are
+not printable, from a table of Python 3.15.2's Unicode database
+(`src/printable.h`, written by `tools/gen-printable.py`). `print()` writes
+`str()` of each argument as UTF-8, with CPython 3.15's `surrogateescape`
+handling of lone surrogates on stdout. Not done yet: slices, `in`, the
+methods (`s.upper()`), iteration, and formatting.
+
+`hash()` works for ints, floats, bools, strs, `None` and the types. Ints
+and floats hash to their value modulo 2**61 - 1, as in CPython, so equal
+numbers hash alike. A str hashes its code points' bytes as stored, with
+SipHash-1-3, and keeps the result in the object, so it is computed once.
+CPython keys SipHash with a random secret at each start unless
+`PYTHONHASHSEED` is set; minipy's key is 0, so its str hashes are
+CPython's under `PYTHONHASHSEED=0`, and the same at every run. Types and
+`NotImplemented` hash by address, as in CPython, so their hashes differ
+from CPython's.
+
 `and`, `or` and `x if c else y` work as in Python
 and return one of their operands. `//` and `%` round down, as Python's
 do, not toward zero as C's do; `>>` of a negative number rounds down too.
@@ -148,13 +178,19 @@ Errors while running stop the program with
   `OverflowError: too many digits in integer` for a shift count past 64
   bits, and `ValueError: Exceeds the limit (4300 digits) ...`, with
   CPython's messages;
+- `TypeError`, `IndexError` and `OverflowError` from strs (`"a" + 1`,
+  `"ab"[2]`, `"a" * 2.5`, `"ab" * 2 ** 62`), `len()` of an int, a
+  subscript of an int, and `UnicodeEncodeError` for `print()` of a str
+  with a surrogate it cannot write, with CPython's messages;
 - `complex numbers are not supported: a negative number to a fractional
   power`, for `(-8) ** 0.5`.
 
 Refused before running, with an error: `def` and calls other than
-`print()` and `type()`, `print` as a value (functions are not objects
-yet), `return`, strings, `...`, displays, attributes, subscripts, `@`, `in`, assignment to anything but a name or
-to `print` or `type`, int
+`print()`, `type()`, `len()`, `str()`, `repr()` and `hash()`, those
+functions as values (functions are not objects yet; `str` and `type` are
+also types, and are values), `return`, `...`, displays, attributes,
+slices, `@`, `in`, assignment to anything but a name or to one of those
+functions' names, int
 literals of more than 4,300 digits (with CPython's message), and `break`, `continue` or `return` outside a loop or
 function, with CPython's messages for those three.
 
@@ -181,6 +217,11 @@ what it returned.
 from an int literal, per column `x_add()` adds, and per digit folded into
 the base 10**9 array when an int is converted to decimal: the digits, the
 carry, and the arithmetic in the caption.
+
+`--trace-str` writes one JSON frame per str read from UTF-8 (a literal, or
+the result of `str()` or `repr()`), per `+` of two non-empty strs, and per
+`hash()` of a str: the str's header fields and its code points, each drawn
+as many bytes wide as the str's kind.
 
 ## What the parser accepts
 
@@ -236,7 +277,9 @@ counted from 1, and minipy exits with status 1.
 `NAME.stmt.json` the expected `--trace-stmt` output, `NAME.decide.json`
 the expected `--trace-decide` output, `NAME.eval.json` the expected
 `--trace-eval` output, `NAME.heap.json` the expected `--trace-heap`
-output and `NAME.ops.json` the expected `--trace-ops` output. The expected
+output, `NAME.ops.json` the expected `--trace-ops` output, `NAME.int.json`
+the expected `--trace-int` output and `NAME.str.json` the expected
+`--trace-str` output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -252,8 +295,8 @@ lines.
 
 `tests/run/NAME.py` is a program, `NAME.out` its expected output and
 `NAME.err` its expected error. `make compare-run` runs each one with
-CPython too and lists the differences; the ones minipy makes on purpose
-(no complex numbers, strings or functions yet, no shared ints) are
+CPython too, with `PYTHONHASHSEED=0`, and lists the differences; the ones minipy makes on purpose
+(no complex numbers, slices or functions yet, no shared ints) are
 listed with their reason in `tests/compare-run.py`. `tests/run.sh` also
 runs every one of them with `--refs` and fails if any object is left
 alive or any static object's count is not back to 1. `make fuzz-eval`
@@ -267,7 +310,11 @@ leaves an object alive. `make fuzz-int` checks `+ - * // % & | ^ << >>`,
 with a float, on 1,500 random pairs of ints of up to about 1,500 bits,
 some chosen to make long division correct its guesses. `make fuzz-float`
 checks the repr of 120,000 doubles: random bit patterns and quotients of
-random ints.
+random ints. `make fuzz-str` makes 1,200 random strs of every kind
+(lone surrogates included) and checks `repr()`, `len()`, `hash()` (CPython
+with `PYTHONHASHSEED=0`), `+` with the next one, `*` by -1 to 3, every
+index from both ends, `==`, `<` and `>=`, and `print()`, then an index one
+past each end of 150 of them.
 
 `make check` builds with AddressSanitizer and UBSan, with UBSan set to stop
 the program at the first undefined behaviour, and runs the tests again.
