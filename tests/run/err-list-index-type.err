@@ -1,0 +1,1 @@
+tests/run/err-list-index-type.py:2:7: error: TypeError: list indices must be integers or slices, not str

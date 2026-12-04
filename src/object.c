@@ -147,6 +147,8 @@ static void type_ready(TypeObject *type)
     COPYSLOT(hash);
     COPYSLOT(str);
     COPYSLOT(subscript);
+    COPYSLOT(ass_subscript);
+    COPYSLOT(repr_alloc);
     COPYSLOT(as_sequence);
     if (type->as_number && base->as_number) {
         COPYNUM(nb_add);
@@ -171,7 +173,8 @@ static void type_ready(TypeObject *type)
 void objects_init(void)
 {
     TypeObject *types[] = { &Type_Type, &Int_Type, &Bool_Type, &Float_Type, &Str_Type,
-                            &NoneType_Type, &NotImplementedType_Type };
+                            &List_Type, &Tuple_Type, &NoneType_Type,
+                            &NotImplementedType_Type };
     for (size_t i = 0; i < sizeof types / sizeof types[0]; i++)
         type_ready(types[i]);
 }
@@ -191,12 +194,27 @@ void object_dealloc(Object *o)
 
 int object_repr(Object *o, char *buf, size_t size)
 {
+    if (o->type->repr_alloc) {
+        char *text = o->type->repr_alloc(o);
+        if (!text) {
+            if (size)
+                buf[0] = '\0';
+            return -1;
+        }
+        int n = snprintf(buf, size, "%s", text);
+        free(text);
+        return n;
+    }
     return o->type->repr(o, buf, size);
 }
 
-/* The repr slot is like snprintf(): ask for the length, then write. */
+/* The repr slot is like snprintf(): ask for the length, then write. A
+   type with repr_alloc makes the text once, which matters for a list of
+   lists: asking each level twice would double the work at each level. */
 char *object_repr_alloc(Object *o)
 {
+    if (o->type->repr_alloc)
+        return o->type->repr_alloc(o);
     char small[64];
     int n = object_repr(o, small, sizeof small);
     if (n < 0)
@@ -267,8 +285,9 @@ static Object *binary_op1(Object *v, Object *w, size_t slot)
 }
 
 /* n * seq or seq * n, once the number slots have declined: n must be an
-   int, as in CPython's sequence_repeat(). */
-static Object *sequence_repeat(Object *seq, Object *n)
+   int, as in CPython's sequence_repeat(). f is seq's sq_repeat, or its
+   sq_inplace_repeat for *=. */
+static Object *sequence_repeat(SizeArgFunc f, Object *seq, Object *n)
 {
     int64_t count;
     if (!is_int(n)) {
@@ -277,7 +296,7 @@ static Object *sequence_repeat(Object *seq, Object *n)
     }
     if (!index_value(n, &count, "OverflowError"))
         return NULL;
-    return seq->type->as_sequence->sq_repeat(seq, count);
+    return f(seq, count);
 }
 
 static bool has_seq(const Object *o, size_t which)
@@ -299,7 +318,8 @@ Object *binary_op(Object *v, Object *w, size_t slot, const char *op_name)
     if (r == NotImplemented && slot == NB_SLOT(nb_multiply) &&
         (has_seq(v, 1) || has_seq(w, 1))) {
         decref(r);
-        return has_seq(v, 1) ? sequence_repeat(v, w) : sequence_repeat(w, v);
+        return has_seq(v, 1) ? sequence_repeat(v->type->as_sequence->sq_repeat, v, w)
+                             : sequence_repeat(w->type->as_sequence->sq_repeat, w, v);
     }
     if (r == NotImplemented) {
         decref(r);
@@ -310,6 +330,40 @@ Object *binary_op(Object *v, Object *w, size_t slot, const char *op_name)
         return NULL;
     }
     return r;
+}
+
+/* minipy has no in-place number slots, so the number part is binary_op1()
+   with the plain slot, which is what CPython falls back on when a type
+   has no nb_inplace_add. A list's sq_inplace_concat changes the list
+   itself, so after xs += ys every name for xs sees the new items. */
+Object *inplace_op(Object *v, Object *w, size_t slot, const char *op_name)
+{
+    if (slot != NB_SLOT(nb_add) && slot != NB_SLOT(nb_multiply))
+        return binary_op(v, w, slot, op_name);
+    op_step((OpStep){ .kind = OP_START, .v = v, .w = w, .slot = slot, .op_name = op_name });
+    Object *r = binary_op1(v, w, slot);
+    if (r != NotImplemented)
+        return r;
+    decref(r);
+    const SequenceMethods *mv = v->type->as_sequence, *mw = w->type->as_sequence;
+    if (slot == NB_SLOT(nb_add) && mv) {
+        BinaryFunc f = mv->sq_inplace_concat ? mv->sq_inplace_concat : mv->sq_concat;
+        if (f)
+            return f(v, w);
+    }
+    if (slot == NB_SLOT(nb_multiply)) {
+        if (mv) {
+            SizeArgFunc f = mv->sq_inplace_repeat ? mv->sq_inplace_repeat : mv->sq_repeat;
+            if (f)
+                return sequence_repeat(f, v, w);
+        } else if (mw && mw->sq_repeat) {      /* w is not changed: no in-place */
+            return sequence_repeat(mw->sq_repeat, w, v);
+        }
+    }
+    op_step((OpStep){ .kind = OP_TYPE_ERROR, .v = v, .w = w, .slot = slot, .op_name = op_name });
+    err_format("TypeError: unsupported operand type(s) for %s: '%s' and '%s'", op_name,
+               v->type->name, w->type->name);
+    return NULL;
 }
 
 Object *unary_op(Object *v, size_t slot, const char *op_name)
@@ -413,6 +467,14 @@ Object *object_getitem(Object *o, Object *key)
     return NULL;
 }
 
+int object_setitem(Object *o, Object *key, Object *value)
+{
+    if (o->type->ass_subscript)
+        return o->type->ass_subscript(o, key, value);
+    err_format("TypeError: '%s' object does not support item assignment", o->type->name);
+    return -1;
+}
+
 bool index_value(Object *key, int64_t *out, const char *error)
 {
     if (int_as_int64(key, out))
@@ -426,9 +488,10 @@ bool index_value(Object *key, int64_t *out, const char *error)
 int static_objects_changed(char *buf, size_t size)
 {
     Object *statics[] = { &Type_Type.base, &Int_Type.base, &Bool_Type.base,
-                          &Float_Type.base, &Str_Type.base, &NoneType_Type.base,
+                          &Float_Type.base, &Str_Type.base, &List_Type.base,
+                          &Tuple_Type.base, &NoneType_Type.base,
                           &NotImplementedType_Type.base, None, True, False, NotImplemented };
-    const char *names[] = { "type", "int", "bool", "float", "str", "NoneType", "NotImplementedType",
+    const char *names[] = { "type", "int", "bool", "float", "str", "list", "tuple", "NoneType", "NotImplementedType",
                             "None", "True", "False", "NotImplemented" };
     int n = 0;
     size_t used = 0;
@@ -455,7 +518,7 @@ static const SlotName object_slot_names[] = {
 const char *slot_function_name(void (*fn)(void))
 {
     const SlotName *tables[] = { object_slot_names, int_slot_names, float_slot_names,
-                                 str_slot_names };
+                                 str_slot_names, list_slot_names, tuple_slot_names };
     for (size_t t = 0; t < sizeof tables / sizeof tables[0]; t++)
         for (const SlotName *s = tables[t]; s->name; s++)
             if (s->fn == fn)

@@ -1,0 +1,1 @@
+tests/run/err-list-assign-index.py:2:1: error: IndexError: list assignment index out of range

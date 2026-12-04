@@ -1,0 +1,1 @@
+tests/run/err-tuple-assign.py:2:1: error: TypeError: 'tuple' object does not support item assignment

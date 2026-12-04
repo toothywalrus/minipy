@@ -1,0 +1,1 @@
+tests/run/err-int-setitem.py:2:1: error: TypeError: 'int' object does not support item assignment

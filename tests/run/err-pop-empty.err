@@ -1,0 +1,1 @@
+tests/run/err-pop-empty.py:3:1: error: IndexError: pop from empty list

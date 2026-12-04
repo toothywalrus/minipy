@@ -1,7 +1,7 @@
 /* The evaluator: run a syntax tree by walking it.
  *
- * Every value is an object (object.h): an int, a float, a bool, None,
- * NotImplemented or a type. eval() returns a new reference, which the
+ * Every value is an object (object.h): an int, a float, a str, a list, a
+ * tuple, a bool, None, NotImplemented or a type. eval() returns a new reference, which the
  * caller must give back with decref() when it is done with the value.
  * What an operator does is up to the operands' types: the evaluator hands
  * the operands to binary_op(), rich_compare() or is_true(). Before

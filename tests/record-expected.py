@@ -19,7 +19,8 @@ import sys
 
 MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-decide",
          ".eval": "--trace-eval", ".heap": "--trace-heap", ".ops": "--trace-ops",
-         ".int": "--trace-int", ".str": "--trace-str"}
+         ".int": "--trace-int", ".str": "--trace-str",
+         ".list": "--trace-list"}
 
 
 def main():

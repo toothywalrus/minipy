@@ -6,10 +6,10 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-09` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-10` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
-of any size, floats, strs, `True` and `False`, `None`, `NotImplemented`,
+of any size, floats, strs, lists, tuples, `True` and `False`, `None`, `NotImplemented`,
 and the types themselves. Operators, comparisons and truth are found in slots on
 the operands' types.
 
@@ -28,6 +28,7 @@ make fuzz-eval  # random number expressions through both evaluators
 make fuzz-int   # random large ints through both: + - * // % & | ^ << >> /
 make fuzz-float # random doubles: minipy's float repr against CPython's
 make fuzz-str   # random strs of every kind through both
+make fuzz-list  # random list operations: contents and room, against CPython's
 make expected   # rewrite tests/parse, tests/run and tests/traces; review the diff
 ```
 
@@ -44,6 +45,7 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-ops examples/slots.py        # operators finding their slots
 ./minipy --trace-int examples/bigint.py       # the digit loops of big ints
 ./minipy --trace-str examples/strings.py      # strs built and hashed
+./minipy --trace-list examples/lists.py       # lists growing, and a tuple
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -110,8 +112,9 @@ and `True + True` is `2`, as in CPython.
 
 Not done yet: CPython's rule that a right operand whose type is a
 subclass of the left one's goes first (no minipy type needs it yet: bool's
-own slots hand mixed operands to int's), in-place slots (`x += 1` uses
-`nb_add`), and the deprecation warning CPython prints for `~True`.
+own slots hand mixed operands to int's), in-place number slots (`x += 1`
+uses `nb_add`; the sequence slots for `+=` and `*=` on a list are there),
+and the deprecation warning CPython prints for `~True`.
 
 The int slots add, subtract, multiply and divide digit by digit, as
 CPython's `x_add()`, `x_sub()`, `x_mul()` and `x_divrem()` do, without
@@ -146,7 +149,36 @@ not printable, from a table of Python 3.15.2's Unicode database
 handling of lone surrogates on stdout. Not done yet: slices, `in`, the
 methods (`s.upper()`), iteration, and formatting.
 
-`hash()` works for ints, floats, bools, strs, `None` and the types. Ints
+A list (`src/listobject.c`) is a header with the list's size, the number
+of item slots it has room for (`allocated`) and a pointer to a separate
+array of that many item pointers, as CPython's `PyListObject`. Appending
+past the room reallocates the array to `n + n // 8 + 6` slots, rounded
+down to a multiple of 4 (or `n` rounded up to a multiple of 4 when that
+is further away than the growth), and a list of more than 32 slots
+shrinks when its size falls below half of them, as CPython 3.15.2's
+`list_resize()` does. A tuple (`src/tupleobject.c`) holds its item
+pointers in the same block as its header, exactly as many as it has
+items, and keeps its hash once computed (CPython's xxHash-based
+`tuple_hash()`). Displays (`[a, b]`, `(a, b)`), `len()`, indexing from
+both ends, item assignment on a list (`xs[i] = v`, `xs[i] += v`),
+`+`, `*` by an int, `+=` and `*=` (which change a list in place, through
+the sequence slots `sq_inplace_concat` and `sq_inplace_repeat`, and make
+a new tuple), comparisons item by item (an item is equal to itself, as in
+CPython), `hash()` of a tuple, `repr()` (a list inside itself shows as
+`[...]`), and truth work as in CPython. `xs += y` takes a list, a tuple
+or a str. There are no attributes yet, so `xs.append(v)` and `xs.pop()`
+(and `xs.pop(i)`) are recognised as calls by their shape; on anything but
+a list they raise CPython's `AttributeError`. A display gets exactly as
+many slots as it has items: CPython gives a display of three or more
+constants an even number (it compiles it to an empty list extended by a
+constant tuple). CPython also keeps one shared empty tuple and a free list
+of up to 2,000 tuples of each size from 1 to 20; minipy allocates every
+tuple with `malloc()`. Not done yet: slices, `in`, iteration, the other
+methods, and the cycle collector: a list that contains itself is never
+freed, and `--refs` counts it as left alive.
+
+`hash()` works for ints, floats, bools, strs, tuples of hashable items,
+`None` and the types; a list is unhashable, as in CPython. Ints
 and floats hash to their value modulo 2**61 - 1, as in CPython, so equal
 numbers hash alike. A str hashes its code points' bytes as stored, with
 SipHash-1-3, and keeps the result in the object, so it is computed once.
@@ -161,8 +193,8 @@ and return one of their operands. `//` and `%` round down, as Python's
 do, not toward zero as C's do; `>>` of a negative number rounds down too.
 
 Statements: expression statements, `print(...)` with positional
-arguments, assignment to names (`a = b = 1`), augmented assignment to a
-name, `if`/`elif`/`else`, `while`/`else`, `break`, `continue` and `pass`.
+arguments, assignment to names and to list items (`a = b = 1`, `xs[0] = 1`),
+augmented assignment to a name or an item, `if`/`elif`/`else`, `while`/`else`, `break`, `continue` and `pass`.
 Variables are global; there are no functions yet.
 
 Errors while running stop the program with
@@ -178,6 +210,11 @@ Errors while running stop the program with
   `OverflowError: too many digits in integer` for a shift count past 64
   bits, and `ValueError: Exceeds the limit (4300 digits) ...`, with
   CPython's messages;
+- `TypeError`, `IndexError`, `AttributeError` and `MemoryError` from
+  lists and tuples (`[1][1]`, `(1,)[0] = 2`, `[].pop()`, `hash([])`,
+  `(1,).append(2)`, `[1] * 2 ** 62`), with CPython's messages, except
+  that CPython's traceback adds a "Did you mean" hint to some
+  `AttributeError`s;
 - `TypeError`, `IndexError` and `OverflowError` from strs (`"a" + 1`,
   `"ab"[2]`, `"a" * 2.5`, `"ab" * 2 ** 62`), `len()` of an int, a
   subscript of an int, and `UnicodeEncodeError` for `print()` of a str
@@ -186,11 +223,11 @@ Errors while running stop the program with
   power`, for `(-8) ** 0.5`.
 
 Refused before running, with an error: `def` and calls other than
-`print()`, `type()`, `len()`, `str()`, `repr()` and `hash()`, those
-functions as values (functions are not objects yet; `str` and `type` are
-also types, and are values), `return`, `...`, displays, attributes,
-slices, `@`, `in`, assignment to anything but a name or to one of those
-functions' names, int
+`print()`, `type()`, `len()`, `str()`, `repr()`, `hash()`, `xs.append()`
+and `xs.pop()`, those functions as values (functions are not objects yet;
+`str` and `type` are also types, and are values), `return`, `...`, dict
+and set displays, other attributes, slices, `@`, `in`, assignment to
+anything but a name or an item, or to one of those functions' names, int
 literals of more than 4,300 digits (with CPython's message), and `break`, `continue` or `return` outside a loop or
 function, with CPython's messages for those three.
 
@@ -222,6 +259,11 @@ carry, and the arithmetic in the caption.
 the result of `str()` or `repr()`), per `+` of two non-empty strs, and per
 `hash()` of a str: the str's header fields and its code points, each drawn
 as many bytes wide as the str's kind.
+
+`--trace-list` writes one JSON frame per top-level statement that makes
+or changes a list or tuple, or assigns a name: each list or tuple a
+variable names, with its header fields and its item slots (a list's spare
+slots drawn empty), and a caption saying what `list_resize()` did.
 
 ## What the parser accepts
 
@@ -278,8 +320,9 @@ counted from 1, and minipy exits with status 1.
 the expected `--trace-decide` output, `NAME.eval.json` the expected
 `--trace-eval` output, `NAME.heap.json` the expected `--trace-heap`
 output, `NAME.ops.json` the expected `--trace-ops` output, `NAME.int.json`
-the expected `--trace-int` output and `NAME.str.json` the expected
-`--trace-str` output. The expected
+the expected `--trace-int` output, `NAME.str.json` the expected
+`--trace-str` output and `NAME.list.json` the expected `--trace-list`
+output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -314,7 +357,13 @@ random ints. `make fuzz-str` makes 1,200 random strs of every kind
 (lone surrogates included) and checks `repr()`, `len()`, `hash()` (CPython
 with `PYTHONHASHSEED=0`), `+` with the next one, `*` by -1 to 3, every
 index from both ends, `==`, `<` and `>=`, and `print()`, then an index one
-past each end of 150 of them.
+past each end of 150 of them. `make fuzz-list` runs 1,200 random list
+operations (append, pop, `+=` of a list, tuple or str, `*=`, item
+assignment, and replacing the list) and checks the list's contents after
+each against CPython's, and its size and room, from `--trace-list`,
+against CPython's `len()` and the slots `sys.getsizeof()` shows; then
+`==`, `!=` and the orderings between random nested lists and tuples, and
+`hash()` of the tuples.
 
 `make check` builds with AddressSanitizer and UBSan, with UBSan set to stop
 the program at the first undefined behaviour, and runs the tests again.

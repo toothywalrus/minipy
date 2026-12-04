@@ -37,6 +37,8 @@ typedef int (*InquiryFunc)(Object *a);          /* 1, 0, or -1 on error */
 typedef int64_t (*LenFunc)(Object *a);          /* -1 on error */
 typedef int64_t (*HashFunc)(Object *a);         /* -1 on error */
 typedef Object *(*SizeArgFunc)(Object *a, int64_t n);
+typedef int (*ObjObjArgFunc)(Object *a, Object *key, Object *value);  /* 0, or -1 */
+typedef char *(*ReprAllocFunc)(Object *a);      /* malloc()ed, or NULL on error */
 
 /* The comparisons, in CPython's order (Py_LT to Py_GE). */
 typedef enum { CMP_LT, CMP_LE, CMP_EQ, CMP_NE, CMP_GT, CMP_GE } CmpOp;
@@ -71,6 +73,8 @@ typedef struct {
     LenFunc sq_length;
     BinaryFunc sq_concat;
     SizeArgFunc sq_repeat;
+    BinaryFunc sq_inplace_concat;   /* a += b; NULL: sq_concat */
+    SizeArgFunc sq_inplace_repeat;  /* a *= n; NULL: sq_repeat */
 } SequenceMethods;
 
 /* What every type provides. A NULL slot is filled from base_type by
@@ -83,9 +87,12 @@ struct TypeObject {
     void (*dealloc)(Object *self);                  /* refcnt reached 0 */
     int (*repr)(Object *self, char *buf, size_t size);  /* like snprintf;
                                    -1 with an error set and buf "" if it fails */
+    ReprAllocFunc repr_alloc;   /* instead of repr, for a type whose repr is
+                                   made of other objects' reprs */
     NumberMethods *as_number;   /* NULL: no number slots at all */
     SequenceMethods *as_sequence;   /* NULL: not a sequence */
     BinaryFunc subscript;       /* o[key]: CPython's mp_subscript */
+    ObjObjArgFunc ass_subscript;    /* o[key] = value: mp_ass_subscript */
     RichCmpFunc richcompare;
     HashFunc hash;              /* NULL: unhashable */
     UnaryFunc str;              /* str(o); NULL: the repr */
@@ -141,8 +148,29 @@ static inline void *str_data(const Object *o)
     return (void *)((StrObject *)o + 1);
 }
 
-extern TypeObject Type_Type, Int_Type, Bool_Type, Float_Type, Str_Type, NoneType_Type,
-    NotImplementedType_Type;
+/* A list: the header, how many items it holds and how many it has room
+   for, and a pointer to a separate array of that many item pointers, as
+   CPython's PyListObject. Appending grows the array by more than one, so
+   most appends need no realloc(): list_resize() in listobject.c. */
+typedef struct {
+    Object base;
+    int64_t size;
+    int64_t allocated;
+    Object **items;             /* NULL if allocated is 0 */
+} ListObject;
+
+/* A tuple: the header, its size, its hash once computed, and the item
+   pointers in the same block, exactly as many as it holds, as CPython's
+   PyTupleObject. */
+typedef struct {
+    Object base;
+    int64_t size;
+    int64_t hash;               /* -1 until hash() computes it */
+    Object *items[];
+} TupleObject;
+
+extern TypeObject Type_Type, Int_Type, Bool_Type, Float_Type, Str_Type, List_Type, Tuple_Type,
+    NoneType_Type, NotImplementedType_Type;
 
 /* The static objects: made by the C compiler, never freed. True and False
    are ints whose type is bool, as in CPython. */
@@ -177,12 +205,48 @@ char *str_as_utf8(const Object *o, int64_t *len, bool strict);
 /* The code point at index i of a str. */
 uint32_t str_read(const Object *o, int64_t i);
 
+/* A new list or tuple of n items, which it takes the references to. */
+Object *list_from(Object **items, int64_t n);
+Object *tuple_from(Object **items, int64_t n);
+
+/* xs.append(v) and xs.pop(i): a new reference to None or to the item, or
+   NULL with an error set. has_index false is xs.pop(). */
+Object *list_append(Object *list, Object *v);
+Object *list_pop(Object *list, bool has_index, Object *index);
+
+/* Compare two arrays of items as Python compares lists and tuples: item
+   by item until two differ (an item is equal to itself), then by those
+   two, or, if none differ, by length. A new reference to the result, or
+   NULL with an error set. */
+Object *items_compare(Object **a, int64_t na, Object **b, int64_t nb, CmpOp op);
+
+/* repr() of a list or tuple: open, the items' reprs joined by ", ",
+   a comma after a single item if one_comma, then close; or open...close
+   if self is already being shown further out. A malloc()ed string, or
+   NULL with an error set. repr_enter() and repr_leave() keep the stack
+   of objects being shown. */
+char *items_repr(Object *self, Object **items, int64_t n, const char *open,
+                 const char *close, bool one_comma);
+bool repr_enter(const Object *o);
+void repr_leave(void);
+
+/* The items of a list, tuple or str, for list += and the like: a new
+   malloc()ed array of new references, its length in *n, or NULL with a
+   TypeError set if o is none of those (minipy has no iterators yet). */
+Object **items_of(Object *o, int64_t *n);
+
 /* Python's str(o), len(o), hash(o) and o[key]: a new reference, or NULL
    (-1 for len and hash) with an error set. */
 Object *object_str(Object *o);
 int64_t object_length(Object *o);
 int64_t object_hash(Object *o);
 Object *object_getitem(Object *o, Object *key);
+int object_setitem(Object *o, Object *key, Object *value);     /* 0, or -1 */
+
+/* The in-place operators, a += b and a *= b, as CPython's
+   PyNumber_InPlaceAdd() and PyNumber_InPlaceMultiply(): the number slots,
+   then the sequence's in-place slots. Other operators are binary_op(). */
+Object *inplace_op(Object *v, Object *w, size_t slot, const char *op_name);
 
 /* An int used as an index or a count: its value, or false with an error
    set if it does not fit in 64 bits, of type error ("IndexError" or
@@ -240,6 +304,16 @@ static inline bool is_str(const Object *o)
     return o->type == &Str_Type;
 }
 
+static inline bool is_list(const Object *o)
+{
+    return o->type == &List_Type;
+}
+
+static inline bool is_tuple(const Object *o)
+{
+    return o->type == &Tuple_Type;
+}
+
 static inline bool is_float(const Object *o)
 {
     return o->type == &Float_Type;
@@ -294,6 +368,8 @@ typedef struct {
 extern const SlotName int_slot_names[];    /* intobject.c */
 extern const SlotName float_slot_names[];  /* floatobject.c */
 extern const SlotName str_slot_names[];    /* strobject.c */
+extern const SlotName list_slot_names[];   /* listobject.c */
+extern const SlotName tuple_slot_names[];  /* tupleobject.c */
 
 /* Called after a heap object is made and before one is freed, for the
    heap trace. NULL when nothing is tracing. */
@@ -368,5 +444,28 @@ typedef struct {
 } StrStep;
 
 extern void (*str_hook)(const StrStep *step);
+
+/* What a list's item array does, for the --trace-list figure. NULL when
+   nothing is tracing. */
+typedef enum {
+    LIST_MADE,      /* a list display or a + made list, its items set */
+    LIST_RESIZE,    /* list_resize(list, newsize): old_allocated before;
+                       realloced says the array was reallocated */
+    LIST_APPENDED,  /* the item is stored at index */
+    LIST_POPPED,    /* the item at index was taken out */
+    TUPLE_MADE,     /* a tuple display made list (a tuple) */
+} ListStepKind;
+
+typedef struct {
+    ListStepKind kind;
+    const Object *list;
+    int64_t newsize, old_size, old_allocated, index;
+    bool realloced;
+    bool exact;     /* LIST_RESIZE by += on a list with no array: exactly
+                       newsize slots, rounded up to an even number */
+    int64_t allocated;  /* filled in by the trace: the room after the step */
+} ListStep;
+
+extern void (*list_hook)(const ListStep *step);
 
 #endif

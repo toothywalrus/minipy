@@ -77,6 +77,16 @@ static bool is_function(const char *name)
     return false;
 }
 
+/* The methods a program can call, on a list: xs.append(v) and xs.pop().
+   There are no attributes yet, so the call names the method directly. */
+static bool is_method_call(const Expr *e)
+{
+    if (e->kind != Call_kind || e->v.Call.func->kind != Attribute_kind)
+        return false;
+    const char *attr = e->v.Call.func->v.Attribute.attr;
+    return strcmp(attr, "append") == 0 || strcmp(attr, "pop") == 0;
+}
+
 static bool is_call_to(const Expr *e, const char *name)
 {
     return e->kind == Call_kind && e->v.Call.func->kind == Name_kind &&
@@ -139,18 +149,24 @@ static bool check_expr(Eval *ev, const Expr *e)
     case Call_kind:
         if (e->v.Call.keywords.n)
             return fail(ev, e->pos, "keyword arguments are not supported yet");
+        if (is_method_call(e))
+            return check_expr(ev, e->v.Call.func->v.Attribute.value) &&
+                   check_list(ev, e->v.Call.args);
         if (is_call_to(e, "type") && e->v.Call.args.n != 1)
             return fail(ev, e->pos, "type() takes one argument here");
         if (is_call_to(e, "str") && e->v.Call.args.n > 1)
             return fail(ev, e->pos, "str() takes at most one argument here");
         if (e->v.Call.func->kind != Name_kind || !is_function(e->v.Call.func->v.Name.id))
             return fail(ev, e->pos, "calls are not supported yet, except print(), type(), "
-                        "len(), str(), repr() and hash()");
+                        "len(), str(), repr(), hash(), and a list's append() and pop()");
         return check_list(ev, e->v.Call.args);
-    case Dict_kind: case Set_kind: case List_kind: case Tuple_kind:
+    case List_kind:
+        return check_list(ev, e->v.List.elts);
+    case Tuple_kind:
+        return check_list(ev, e->v.Tuple.elts);
+    case Dict_kind: case Set_kind:
         return fail(ev, e->pos, "%s displays are not supported yet",
-                    e->kind == Dict_kind ? "dict" : e->kind == Set_kind ? "set" :
-                    e->kind == List_kind ? "list" : "tuple");
+                    e->kind == Dict_kind ? "dict" : "set");
     case Attribute_kind:
         return fail(ev, e->pos, "attributes are not supported yet");
     case Subscript_kind:
@@ -169,8 +185,13 @@ static bool check_body(Eval *ev, StmtList body, int loops);
    not change what the call does, as it would in Python. */
 static bool check_target(Eval *ev, const Expr *t)
 {
+    if (t->kind == Subscript_kind) {
+        if (t->v.Subscript.slice->kind == Slice_kind)
+            return fail(ev, t->pos, "slices are not supported yet");
+        return check_expr(ev, t->v.Subscript.value) && check_expr(ev, t->v.Subscript.slice);
+    }
     if (t->kind != Name_kind)
-        return fail(ev, t->pos, "only names can be assigned to yet");
+        return fail(ev, t->pos, "only names and subscripts can be assigned to yet");
     if (is_function(t->v.Name.id))
         return fail(ev, t->pos, "assigning to '%s' is not supported yet", t->v.Name.id);
     return true;
@@ -319,7 +340,8 @@ static Object *binop(Eval *ev, Pos pos, Operator op, bool inplace, Object *a, Ob
 {
     char name[4];
     snprintf(name, sizeof name, "%s%s", operator_symbol(op), inplace ? "=" : "");
-    Object *r = binary_op(a, b, operator_slot(op), name);
+    Object *r = inplace ? inplace_op(a, b, operator_slot(op), name)
+                        : binary_op(a, b, operator_slot(op), name);
     return r ? r : raise(ev, pos);
 }
 
@@ -433,8 +455,76 @@ static Object *call_builtin(const char *name, Object *a)
     return int_new(n);
 }
 
+/* xs.append(v), xs.pop(), xs.pop(i), in CPython's order: the object,
+   then looking the method up (which fails on anything but a list: only a
+   list has these methods), then the arguments, then the call, which
+   checks how many arguments it got. */
+static Object *method_call(Eval *ev, const Expr *e)
+{
+    const char *attr = e->v.Call.func->v.Attribute.attr;
+    ExprList args = e->v.Call.args;
+    bool append = strcmp(attr, "append") == 0;
+    Object *o = eval(ev, e->v.Call.func->v.Attribute.value), *r = NULL;
+    if (!o)
+        return NULL;
+    if (!is_list(o)) {
+        err_format("AttributeError: '%s' object has no attribute '%s'", o->type->name, attr);
+        decref(o);
+        return raise(ev, e->pos);
+    }
+    Object **a = calloc((size_t)(args.n ? args.n : 1), sizeof *a);
+    if (!a) {
+        perror("minipy");
+        exit(2);
+    }
+    int n = 0;
+    for (; n < args.n; n++)
+        if (!(a[n] = eval(ev, args.items[n])))
+            goto done;
+    if (append && n != 1)
+        err_format("TypeError: list.append() takes exactly one argument (%d given)", n);
+    else if (!append && n > 1)
+        err_format("TypeError: pop expected at most 1 argument, got %d", n);
+    else
+        r = append ? list_append(o, a[0]) : list_pop(o, n == 1, a[0]);
+    if (!r)
+        raise(ev, e->pos);
+done:
+    while (n-- > 0)
+        decref(a[n]);
+    free(a);
+    decref(o);
+    return r;
+}
+
+/* [a, b] and (a, b): the items evaluated left to right, then the list or
+   tuple made, which takes over their references. */
+static Object *display(Eval *ev, const Expr *e)
+{
+    ExprList elts = e->kind == List_kind ? e->v.List.elts : e->v.Tuple.elts;
+    Object **items = malloc(sizeof *items * (size_t)(elts.n ? elts.n : 1));
+    if (!items) {
+        perror("minipy");
+        exit(2);
+    }
+    for (int i = 0; i < elts.n; i++) {
+        items[i] = eval(ev, elts.items[i]);
+        if (!items[i]) {
+            while (i-- > 0)
+                decref(items[i]);
+            free(items);
+            return NULL;
+        }
+    }
+    Object *r = e->kind == List_kind ? list_from(items, elts.n) : tuple_from(items, elts.n);
+    free(items);
+    return r;
+}
+
 static Object *call(Eval *ev, const Expr *e)
 {
+    if (is_method_call(e))
+        return method_call(ev, e);
     const char *name = e->v.Call.func->v.Name.id;
     ExprList args = e->v.Call.args;
     if (strcmp(name, "print") == 0)
@@ -570,6 +660,9 @@ static Object *eval_inner(Eval *ev, const Expr *e)
         return eval(ev, t ? e->v.IfExp.body : e->v.IfExp.orelse);
     case Call_kind:
         return call(ev, e);
+    case List_kind:
+    case Tuple_kind:
+        return display(ev, e);
     case Subscript_kind:
         a = eval(ev, e->v.Subscript.value);
         if (!a)
@@ -617,6 +710,61 @@ static bool test(Eval *ev, const Expr *e, bool *out)
     return ok;
 }
 
+/* t[k] = v, for an assignment's target: the container and the key are
+   evaluated after the value, as in Python. */
+static bool store_item(Eval *ev, const Expr *t, Object *v)
+{
+    Object *o = eval(ev, t->v.Subscript.value), *k;
+    if (!o)
+        return false;
+    if (!(k = eval(ev, t->v.Subscript.slice))) {
+        decref(o);
+        return false;
+    }
+    int r = object_setitem(o, k, v);
+    decref(o);
+    decref(k);
+    if (r < 0)
+        raise(ev, t->pos);
+    return r == 0;
+}
+
+/* t[k] += v: the container and key once, then get, operate, set. */
+static bool aug_assign_item(Eval *ev, const Stmt *s)
+{
+    const Expr *t = s->v.AugAssign.target;
+    Object *o = eval(ev, t->v.Subscript.value), *k = NULL, *old = NULL, *v = NULL, *r = NULL;
+    bool ok = false;
+    if (!o)
+        return false;
+    if (!(k = eval(ev, t->v.Subscript.slice)))
+        goto done;
+    if (!(old = object_getitem(o, k))) {
+        raise(ev, t->pos);
+        goto done;
+    }
+    if (!(v = eval(ev, s->v.AugAssign.value)))
+        goto done;
+    if (!(r = binop(ev, s->pos, s->v.AugAssign.op, true, old, v)))
+        goto done;
+    if (object_setitem(o, k, r) < 0) {
+        raise(ev, s->pos);
+        goto done;
+    }
+    ok = true;
+done:
+    decref(o);
+    if (k)
+        decref(k);
+    if (old)
+        decref(old);
+    if (v)
+        decref(v);
+    if (r)
+        decref(r);
+    return ok;
+}
+
 static Flow exec_inner(Eval *ev, const Stmt *s)
 {
     Object *v, *old, *r;
@@ -636,12 +784,24 @@ static Flow exec_inner(Eval *ev, const Stmt *s)
         if (!v)
             return FLOW_ERROR;
         for (int i = 0; i < s->v.Assign.targets.n; i++) {
+            const Expr *t = s->v.Assign.targets.items[i];
             bool last = i == s->v.Assign.targets.n - 1;
-            store(ev, s->v.Assign.targets.items[i]->v.Name.id, last ? v : incref(v));
+            if (t->kind == Name_kind) {
+                store(ev, t->v.Name.id, last ? v : incref(v));
+                continue;
+            }
+            if (!store_item(ev, t, v)) {
+                decref(v);
+                return FLOW_ERROR;
+            }
+            if (last)
+                decref(v);
         }
         return FLOW_NEXT;
     case AugAssign_kind: {
         const Expr *target = s->v.AugAssign.target;
+        if (target->kind == Subscript_kind)
+            return aug_assign_item(ev, s) ? FLOW_NEXT : FLOW_ERROR;
         old = eval(ev, target);
         if (!old)
             return FLOW_ERROR;

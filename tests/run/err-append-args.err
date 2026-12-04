@@ -1,0 +1,1 @@
+tests/run/err-append-args.py:2:1: error: TypeError: list.append() takes exactly one argument (2 given)
