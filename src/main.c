@@ -1,8 +1,11 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 5 it runs programs whose only values are integers:
+ * At lesson 6 it runs programs whose values are objects: ints, bools, None
+ * and types.
  *   minipy file.py                run the program
+ *   minipy --refs file.py         run it, then report the objects left alive
  *   minipy --trace-eval file.py   the evaluator's steps as JSON
+ *   minipy --trace-heap file.py   the objects and their counts as JSON
  * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
@@ -15,6 +18,7 @@
  *   minipy --decisions file.py    the parser's choices, one per line
  *   minipy --trace-decide file.py the parser's choices as JSON
  */
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +28,7 @@
 #include "strace.h"
 #include "dtrace.h"
 #include "etrace.h"
+#include "htrace.h"
 #include "eval.h"
 #include "tokenizer.h"
 #include "trace.h"
@@ -117,7 +122,9 @@ static void print_token(const Token *tok)
 static int usage(void)
 {
     fputs("usage: minipy FILE.py\n"
+          "       minipy --refs FILE.py\n"
           "       minipy --trace-eval FILE.py\n"
+          "       minipy --trace-heap FILE.py\n"
           "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
@@ -126,7 +133,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 5: it runs programs whose only values are ints.\n", stderr);
+          "This is minipy at lesson 6: its values are objects.\n", stderr);
     return 2;
 }
 
@@ -204,15 +211,33 @@ static int parse(const char *path, char *src, int len, bool implicit_newline,
     return p.error ? 1 : 0;
 }
 
+typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP } RunMode;
+
+/* --refs: what is left once the program is over and its variables are
+   gone. Every heap object should have been freed, and every static object
+   should be back to the one reference the interpreter holds. */
+static void report_refs(void)
+{
+    char changed[200];
+    int n = static_objects_changed(changed, sizeof changed);
+    fprintf(stderr, "[refs] %" PRId64 " objects alive: %" PRId64 " made, %" PRId64 " freed; ",
+            objects_created - objects_freed, objects_created, objects_freed);
+    if (n)
+        fprintf(stderr, "static objects changed: %s\n", changed);
+    else
+        fprintf(stderr, "static objects back to their starting counts\n");
+}
+
 /* Run the program: parse it, check that the evaluator can run all of it,
    then run it. */
-static int run(const char *path, char *src, int len, bool implicit_newline, bool trace)
+static int run(const char *path, char *src, int len, bool implicit_newline, RunMode mode)
 {
     Tokenizer t;
     Parser p;
     Arena arena;
     Eval ev;
     ETrace etr;
+    HTrace htr;
     arena_init(&arena);
     tokenizer_init(&t, src, len, implicit_newline);
     parser_init(&p, &t, &arena);
@@ -221,25 +246,39 @@ static int run(const char *path, char *src, int len, bool implicit_newline, bool
     if (!m) {
         fprintf(stderr, "%s:%d:%d: error: %s\n", path, p.error_line, p.error_col + 1, p.error);
         arena_free(&arena);
+        if (mode == RUN_REFS)
+            report_refs();
         return 1;
     }
     if (eval_check(&ev, m)) {
-        if (trace) {
+        if (mode == RUN_TRACE_EVAL) {
             etrace_begin(&etr, stdout, src);
             ev.out = NULL;      /* the trace is the output */
             ev.hook = etrace_step;
             ev.hook_ctx = &etr;
         }
+        if (mode == RUN_TRACE_HEAP) {
+            htrace_begin(&htr, stdout, src);
+            ev.out = NULL;
+            ev.hook = htrace_step;
+            ev.hook_ctx = &htr;
+        }
         eval_module(&ev, m);
-        if (trace)
+        if (mode == RUN_TRACE_EVAL) {
             etrace_end(&etr, &ev);
+            ev.hook = NULL;
+        }
     }
     fflush(stdout);
     if (ev.error)
         fprintf(stderr, "%s:%d:%d: error: %s\n", path, ev.error_line, ev.error_col + 1, ev.error);
     int status = ev.error ? 1 : 0;
     eval_free(&ev);
+    if (mode == RUN_TRACE_HEAP && ev.hook)
+        htrace_end(&htr, &ev);
     arena_free(&arena);
+    if (mode == RUN_REFS)
+        report_refs();
     return status;
 }
 
@@ -251,7 +290,7 @@ int main(int argc, char **argv)
         char *src = read_source(argv[1], &len, &implicit_newline);
         if (!src)
             return 1;
-        int status = run(argv[1], src, len, implicit_newline, false);
+        int status = run(argv[1], src, len, implicit_newline, RUN_PLAIN);
         free(src);
         return status;
     }
@@ -259,12 +298,14 @@ int main(int argc, char **argv)
         return usage();
     const char *mode = argv[1];
     bool trace_eval = strcmp(mode, "--trace-eval") == 0;
+    bool refs = strcmp(mode, "--refs") == 0;
+    bool trace_heap = strcmp(mode, "--trace-heap") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
                   strcmp(mode, "--trace-expr") == 0 || strcmp(mode, "--trace-stmt") == 0 ||
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
-    if (!tokens && !trace && !parser && !trace_eval)
+    if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap)
         return usage();
 
     const char *path = argv[2];
@@ -273,7 +314,9 @@ int main(int argc, char **argv)
     char *src = read_source(path, &len, &implicit_newline);
     if (!src)
         return 1;
-    int status = trace_eval ? run(path, src, len, implicit_newline, true)
+    int status = trace_eval ? run(path, src, len, implicit_newline, RUN_TRACE_EVAL)
+                 : refs ? run(path, src, len, implicit_newline, RUN_REFS)
+                 : trace_heap ? run(path, src, len, implicit_newline, RUN_TRACE_HEAP)
                  : parser ? parse(path, src, len, implicit_newline, mode)
                           : tokenize(path, src, len, implicit_newline, trace);
     free(src);

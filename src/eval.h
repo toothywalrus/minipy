@@ -1,11 +1,12 @@
 /* The evaluator: run a syntax tree by walking it.
  *
- * At lesson 5 the only values are C integers, int64_t. Python's ints grow
- * as large as a result needs, so where a result does not fit in 64 bits
- * minipy stops with an OverflowError that CPython would not raise. Before
- * anything runs, eval_check() rejects the parts of the tree the evaluator
- * cannot run yet, the way CPython compiles a whole file before running any
- * of it.
+ * At lesson 6 every value is an object (object.h): an int, a bool, None or
+ * a type. eval() returns a new reference, which the caller must give back
+ * with decref() when it is done with the value. Ints still hold 64 bits,
+ * and where a result does not fit minipy stops with an OverflowError that
+ * CPython would not raise. Before anything runs, eval_check() rejects the
+ * parts of the tree the evaluator cannot run yet, the way CPython compiles
+ * a whole file before running any of it.
  */
 #ifndef MINIPY_EVAL_H
 #define MINIPY_EVAL_H
@@ -14,11 +15,15 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "ast.h"
+#include "object.h"
 
 /* What the evaluator just did, for --trace-eval. */
 typedef enum {
     ESTEP_VALUE,    /* an expression has its value: expr, value */
-    ESTEP_STORE,    /* a name was assigned: name, value */
+    ESTEP_STORE,    /* a name was assigned: name, value. old is the value it
+                       had, or NULL; its reference has been given back, so
+                       it may be freed: compare it, never read it. At the
+                       end each variable is released: value is NULL. */
     ESTEP_PRINT,    /* print() wrote a line: text */
     ESTEP_BRANCH,   /* if or while chose: stmt, value (the test) */
     ESTEP_ERROR,    /* the program stopped with an error */
@@ -32,18 +37,20 @@ typedef struct {
     EStepKind kind;
     const Stmt *stmt;
     const Expr *expr;
-    int64_t value;
+    Object *value;              /* borrowed: the step does not own it */
+    Object *old;
     const char *name;
     const char *text;
 } EStep;
 
 typedef void (*EvalHook)(void *ctx, const Eval *ev, const EStep *step);
 
-/* A global variable. Lookup is a linear search; CPython keeps globals in
-   a dict, which minipy will have in lesson 11. */
+/* A global variable, which owns a reference to its value. Lookup is a
+   linear search; CPython keeps globals in a dict, which minipy will have in
+   lesson 11. */
 typedef struct {
     const char *name;
-    int64_t value;
+    Object *value;
 } Var;
 
 struct Eval {
@@ -62,6 +69,6 @@ struct Eval {
 void eval_init(Eval *ev, FILE *out);
 bool eval_check(Eval *ev, const Module *m);     /* false, with ev->error set */
 bool eval_module(Eval *ev, const Module *m);    /* false on a runtime error */
-void eval_free(Eval *ev);
+void eval_free(Eval *ev);    /* releases the variables' references */
 
 #endif

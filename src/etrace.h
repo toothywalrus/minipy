@@ -21,7 +21,7 @@ typedef struct {
 
 typedef struct {
     const Expr *expr;
-    int64_t value;
+    char text[40];              /* the repr of its value */
 } Known;
 
 typedef struct {

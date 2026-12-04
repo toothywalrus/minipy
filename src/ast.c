@@ -28,6 +28,12 @@ static const char *const expr_names[] = {
 };
 
 const char *operator_name(Operator op) { return operator_names[op]; }
+
+static const char *const operator_symbols[] = {
+    "+", "-", "*", "@", "/", "%", "**", "<<", ">>", "|", "^", "&", "//"
+};
+
+const char *operator_symbol(Operator op) { return operator_symbols[op]; }
 const char *unary_operator_name(UnaryOperator op) { return unary_names[op]; }
 const char *cmp_operator_name(CmpOperator op) { return cmp_names[op]; }
 static const char *const stmt_names[] = {

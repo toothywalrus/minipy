@@ -1,0 +1,1 @@
+tests/run/err-print-name.py:1:5: error: functions are not objects yet: print can only be called

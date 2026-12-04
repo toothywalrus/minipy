@@ -6,10 +6,10 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-05` minipy runs programs. A tokenizer and a parser turn a file
-of statements into a syntax tree, and a tree-walking evaluator runs it,
-with 64-bit C integers as the only values: enough for loops, conditions
-and `print()`.
+At `lesson-06` minipy runs programs. A tokenizer and a parser turn a file
+of statements into a syntax tree, and a tree-walking evaluator runs it.
+Every value is an object with a reference count and a type pointer: ints
+(still 64-bit), `True` and `False`, `None`, and the types themselves.
 
 ## Build and test
 
@@ -33,7 +33,9 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 
 ```sh
 ./minipy examples/squares.py                  # run a program
+./minipy --refs examples/objects.py           # then count the objects left
 ./minipy --trace-eval examples/squares.py     # the evaluator's steps as JSON
+./minipy --trace-heap examples/objects.py     # the objects as JSON
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -70,9 +72,22 @@ it, and runs it. The check comes first, so a program that uses something
 the evaluator does not run yet prints nothing: like CPython, which
 compiles the whole file before running any of it.
 
-Values are C `int64_t`. `True` and `False` are 1 and 0, and so are the
-results of comparisons and `not`, so `print(2 > 1)` prints `1` where
-Python prints `True`. `and`, `or` and `x if c else y` work as in Python
+Values are objects (`src/object.h`): each starts with a reference count
+and a pointer to its type, and a type is an object too, whose type is
+`type`. Ints hold an `int64_t`. `True` and `False` are ints whose type is
+`bool`, and comparisons and `not` give them. `None` is the one object of
+type `NoneType`, and `print()` returns it. The names `int`, `bool` and
+`type` are the type objects, and `type(x)` returns the type of `x`. `is`
+and `is not` compare objects by address. Every int literal and every
+result makes a new object, so `a is b` can be false for two equal ints
+where CPython, which shares small ints and constants, gives true.
+
+Operators work on ints and bools; on anything else they stop with
+CPython's `TypeError` messages. bool has no operators of its own yet, so
+`True & True` is the int `1` where CPython gives `True`. Objects of other
+types are equal only to themselves and cannot be ordered.
+
+`and`, `or` and `x if c else y` work as in Python
 and return one of their operands. `//` and `%` round down, as Python's
 do, not toward zero as C's do; `>>` of a negative number rounds down too.
 
@@ -85,8 +100,9 @@ Errors while running stop the program with
 `FILE:LINE:COLUMN: error: NAME: MESSAGE`, after the output printed so far:
 
 - `NameError: name 'x' is not defined`, `ZeroDivisionError: division by
-  zero`, `ZeroDivisionError: zero to a negative power` and `ValueError:
-  negative shift count`, with CPython's messages;
+  zero`, `ZeroDivisionError: zero to a negative power`, `ValueError:
+  negative shift count`, and `TypeError` for an operator on the wrong
+  types, with CPython's messages;
 - `OverflowError: result does not fit in 64 bits` when a result, or the
   value of any part of an expression, is outside the 64-bit range. CPython
   does not raise it there: its ints grow as large as a result needs.
@@ -95,15 +111,27 @@ Errors while running stop the program with
 - `a negative power is not supported yet: it makes a float`, for `2 ** -1`.
 
 Refused before running, with an error: `def` and calls other than
-`print()`, `return`, strings, floats, `None`, `...`, displays, attributes,
-subscripts, `/` (it makes a float), `@`, `is` and `in`, assignment to
-anything but a name, using the value of `print()`, int literals that do
-not fit in 64 bits, and `break`, `continue` or `return` outside a loop or
+`print()` and `type()`, `print` as a value (functions are not objects
+yet), `return`, strings, floats, `...`, displays, attributes, subscripts,
+`/` (it makes a float), `@`, `in`, assignment to anything but a name or
+to `print` or `type`, int
+literals that do not fit in 64 bits, and `break`, `continue` or `return` outside a loop or
 function, with CPython's messages for those three.
 
 `--trace-eval` writes one JSON frame per step of the evaluator: a
 statement started, an expression's value computed, a variable stored, a
 line printed, a branch taken.
+
+`--refs` runs the program, then prints on stderr how many objects are
+still alive, how many were made and freed, and any static object (`None`,
+`True`, `False`, the types) whose count is not back to 1, the reference
+the interpreter holds. Static objects are never freed: a count of one
+that reaches 0 is a bug, and minipy stops with a fatal error. Instances do
+not count as references to their type, since the types are static.
+
+`--trace-heap` writes one JSON frame per expression's value, assignment,
+expression statement and variable released at the end: the variables,
+the objects they point at with their counts, and the type objects.
 
 ## What the parser accepts
 
@@ -157,8 +185,9 @@ counted from 1, and minipy exits with status 1.
 `tests/traces/NAME.json` is the expected `--trace` output for
 `examples/NAME.py`, `NAME.expr.json` the expected `--trace-expr` output,
 `NAME.stmt.json` the expected `--trace-stmt` output, `NAME.decide.json`
-the expected `--trace-decide` output and `NAME.eval.json` the expected
-`--trace-eval` output. The expected
+the expected `--trace-decide` output, `NAME.eval.json` the expected
+`--trace-eval` output and `NAME.heap.json` the expected `--trace-heap`
+output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -175,15 +204,19 @@ lines.
 `tests/run/NAME.py` is a program, `NAME.out` its expected output and
 `NAME.err` its expected error. `make compare-run` runs each one with
 CPython too and lists the differences; the ones minipy makes on purpose
-(64-bit ints, no bools, no floats, strings or functions yet) are listed
-with their reason in `tests/compare-run.py`. `make fuzz-eval` runs 3,000
-random integer expressions through minipy and checks each against
-CPython's value or exception, or, where minipy must stop with an error of
-its own, that it does.
+(64-bit ints, no floats, strings or functions yet, no shared ints) are
+listed with their reason in `tests/compare-run.py`. `tests/run.sh` also
+runs every one of them with `--refs` and fails if any object is left
+alive or any static object's count is not back to 1. `make fuzz-eval`
+runs 3,000 random integer expressions through minipy and checks each
+against CPython's value or exception, or, where minipy must stop with an
+error of its own, that it does; it runs minipy with `--refs` and fails on
+a run that leaves an object alive.
 
 `make check` builds with AddressSanitizer and UBSan, with UBSan set to stop
 the program at the first undefined behaviour, and runs the tests again.
-Apple clang's AddressSanitizer does not support leak detection on macOS.
+Apple clang's AddressSanitizer does not support leak detection on macOS,
+so the `--refs` counts are the tests' only check for objects never freed.
 
 `make expected` rewrites the expected parser outputs, program outputs and
 traces after a change; review the diff.

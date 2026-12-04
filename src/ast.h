@@ -99,6 +99,7 @@ struct Stmt {
 typedef struct { StmtList body; } Module;
 
 const char *operator_name(Operator op);         /* "Add" */
+const char *operator_symbol(Operator op);       /* "+" */
 const char *unary_operator_name(UnaryOperator op);
 const char *cmp_operator_name(CmpOperator op);
 const char *expr_kind_name(ExprKind kind);      /* "BinOp" */

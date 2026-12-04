@@ -100,11 +100,11 @@ static const char *cmp_symbol(CmpOperator op)
     return s[op];
 }
 
-static const char *op_symbol(Operator op)
+static const char *op_symbol(Operator op) { return operator_symbol(op); }
+
+static void value_text(char *buf, size_t size, Object *o)
 {
-    static const char *const s[] = { "+", "-", "*", "@", "/", "%", "**", "<<", ">>",
-                                     "|", "^", "&", "//" };
-    return s[op];
+    object_repr(o, buf, size);
 }
 
 /* A node's title: its kind and what tells it apart, like "Name n". */
@@ -118,8 +118,8 @@ static void expr_title(char *buf, size_t size, const Expr *e)
         if (e->v.Constant.kind == CONST_INT)
             snprintf(buf, size, "Constant %.*s", e->v.Constant.len, e->v.Constant.s);
         else
-            snprintf(buf, size, "Constant %s",
-                     e->v.Constant.kind == CONST_TRUE ? "True" : "False");
+            snprintf(buf, size, "Constant %s", e->v.Constant.kind == CONST_TRUE ? "True" :
+                     e->v.Constant.kind == CONST_FALSE ? "False" : "None");
         break;
     case BinOp_kind:
         snprintf(buf, size, "BinOp %s", op_symbol(e->v.BinOp.op));
@@ -134,7 +134,7 @@ static void expr_title(char *buf, size_t size, const Expr *e)
         snprintf(buf, size, "BoolOp %s", e->v.BoolOp.op == And ? "and" : "or");
         break;
     case Call_kind:
-        snprintf(buf, size, "Call print");
+        snprintf(buf, size, "Call %s", e->v.Call.func->v.Name.id);
         break;
     default:
         snprintf(buf, size, "%s", expr_kind_name(e->kind));
@@ -194,7 +194,7 @@ static void node(ETrace *tr, const Expr *e, const char *edge, const EStep *now)
     expr_title(title, sizeof title, e);
     const Known *k = known(tr, e);
     if (k)
-        snprintf(sub, sizeof sub, "= %" PRId64, k->value);
+        snprintf(sub, sizeof sub, "= %s", k->text);
     const char *mark = NULL;
     if (now->kind == ESTEP_VALUE && now->expr == e)
         mark = "new";
@@ -321,7 +321,11 @@ static void frame(ETrace *tr, const Eval *ev, const char *caption, const EStep *
     json_cstr(out, ev->nvars ? "variables" : "variables: none yet");
     fputs(", \"items\": [", out);
     for (int i = 0; i < ev->nvars; i++) {
-        snprintf(buf, sizeof buf, "%s = %" PRId64, ev->vars[i].name, ev->vars[i].value);
+        if (!ev->vars[i].value)
+            continue;
+        char v[40];
+        value_text(v, sizeof v, ev->vars[i].value);
+        snprintf(buf, sizeof buf, "%s = %s", ev->vars[i].name, v);
         fputs(i ? ", {\"t\": " : "{\"t\": ", out);
         json_cstr(out, buf);
         fputs(tr->changed && strcmp(tr->changed, ev->vars[i].name) == 0 ? ", \"c\": \"new\"}" : "}", out);
@@ -345,7 +349,7 @@ static void frame(ETrace *tr, const Eval *ev, const char *caption, const EStep *
     fputs("]}", out);
 }
 
-static const char *truth(int64_t v) { return v ? "true" : "false"; }
+static const char *truth(Object *v) { return v == True ? "true" : "false"; }
 
 void etrace_step(void *ctx, const Eval *ev, const EStep *s)
 {
@@ -371,55 +375,61 @@ void etrace_step(void *ctx, const Eval *ev, const EStep *s)
         return;
     case ESTEP_VALUE: {
         const Expr *e = s->expr;
-        if (tr->nknown < ETRACE_KNOWN)
-            tr->known[tr->nknown++] = (Known){ e, s->value };
+        char v[40];
+        value_text(v, sizeof v, s->value);
+        if (tr->nknown < ETRACE_KNOWN) {
+            tr->known[tr->nknown].expr = e;
+            snprintf(tr->known[tr->nknown++].text, sizeof tr->known[0].text, "%s", v);
+        }
         const Known *a, *b;
         switch (e->kind) {
         case Name_kind:
-            snprintf(caption, sizeof caption, "eval() looks up %s: %" PRId64 ".",
-                     e->v.Name.id, s->value);
+            snprintf(caption, sizeof caption, "eval() looks up %s: %s.", e->v.Name.id, v);
             break;
         case Constant_kind:
-            snprintf(caption, sizeof caption, "eval() turns the constant into a C int64_t: %"
-                     PRId64 ".", s->value);
+            if (e->v.Constant.kind == CONST_INT)
+                snprintf(caption, sizeof caption, "eval() makes an int object for the "
+                         "constant: %s.", v);
+            else
+                snprintf(caption, sizeof caption, "eval() returns the static object %s.", v);
             break;
         case BinOp_kind:
             a = known(tr, e->v.BinOp.left);
             b = known(tr, e->v.BinOp.right);
-            snprintf(caption, sizeof caption, "Both operands are ready, and binop() computes %"
-                     PRId64 " %s %" PRId64 " = %" PRId64 ".", a ? a->value : 0, op_symbol(e->v.BinOp.op),
-                     b ? b->value : 0, s->value);
+            snprintf(caption, sizeof caption, "Both operands are ready, and binop() computes "
+                     "%s %s %s = %s.", a ? a->text : "?", op_symbol(e->v.BinOp.op),
+                     b ? b->text : "?", v);
             break;
         case Compare_kind:
             a = known(tr, e->v.Compare.left);
             b = known(tr, e->v.Compare.comparators.items[0]);
             if (e->v.Compare.ops.n == 1 && a && b)
-                snprintf(caption, sizeof caption, "%" PRId64 " %s %" PRId64 " is %s, and with no "
-                         "bools in minipy that is %" PRId64 ".", a->value,
-                         cmp_symbol(e->v.Compare.ops.items[0]), b->value, truth(s->value),
-                         s->value);
+                snprintf(caption, sizeof caption, "%s %s %s is %s.", a->text,
+                         cmp_symbol(e->v.Compare.ops.items[0]), b->text, v);
             else
-                snprintf(caption, sizeof caption, "The comparison is %s: %" PRId64 ".",
-                         truth(s->value), s->value);
+                snprintf(caption, sizeof caption, "The comparison is %s.", v);
             break;
         default:
             expr_title(title, sizeof title, e);
-            snprintf(caption, sizeof caption, "eval(%s) returns %" PRId64 ".", title, s->value);
+            snprintf(caption, sizeof caption, "eval(%s) returns %s.", title, v);
         }
         break;
     }
     case ESTEP_STORE: {
+        if (!s->value)
+            return;             /* the variables released at the end */
         tr->changed = s->name;
+        char v[40];
+        value_text(v, sizeof v, s->value);
         const Stmt *st = tr->depth ? tr->calls[tr->depth - 1].stmt : NULL;
         const Known *a = st && st->kind == AugAssign_kind ? known(tr, st->v.AugAssign.target) : NULL;
         const Known *b = st && st->kind == AugAssign_kind ? known(tr, st->v.AugAssign.value) : NULL;
         if (a && b)
-            snprintf(caption, sizeof caption, "binop() computes %" PRId64 " %s %" PRId64 " = %"
-                     PRId64 ", and store() binds %s to it.", a->value,
-                     op_symbol(st->v.AugAssign.op), b->value, s->value, s->name);
+            snprintf(caption, sizeof caption, "binop() computes %s %s %s = %s, and store() "
+                     "binds %s to it.", a->text, op_symbol(st->v.AugAssign.op), b->text, v,
+                     s->name);
         else
-            snprintf(caption, sizeof caption, "store() binds %s to %" PRId64 ".", s->name,
-                     s->value);
+            snprintf(caption, sizeof caption, "store() binds %s to %s.", s->name, v);
         break;
     }
     case ESTEP_PRINT:
@@ -429,12 +439,12 @@ void etrace_step(void *ctx, const Eval *ev, const EStep *s)
         break;
     case ESTEP_BRANCH:
         if (s->stmt->kind == While_kind)
-            snprintf(caption, sizeof caption, "The test is %" PRId64 ", %s: %s.", s->value,
-                     truth(s->value), s->value ? "the body runs, then the test again"
-                                               : "the loop ends");
+            snprintf(caption, sizeof caption, "The test is %s: %s.", truth(s->value),
+                     s->value == True ? "the body runs, then the test again"
+                                      : "the loop ends");
         else
-            snprintf(caption, sizeof caption, "The test is %" PRId64 ", %s: %s.", s->value,
-                     truth(s->value), s->value ? "the body runs" : "the else part runs");
+            snprintf(caption, sizeof caption, "The test is %s: %s.", truth(s->value),
+                     s->value == True ? "the body runs" : "the else part runs");
         break;
     case ESTEP_ERROR:
         snprintf(caption, sizeof caption, "The program stops: %s.", s->text);

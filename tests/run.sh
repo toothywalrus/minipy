@@ -16,12 +16,17 @@
 #   NAME.out   expected stdout
 #   NAME.err   as above
 #
+# and each of them again with `minipy --refs NAME.py`, whose last line must
+# say that no object is left alive and that every static object is back to
+# its starting reference count, whether the program ended normally or not.
+#
 # Then the traces: tests/traces/NAME.json is the expected output of
 # `minipy --trace examples/NAME.py`, tests/traces/NAME.expr.json that of
 # `minipy --trace-expr examples/NAME.py`, NAME.stmt.json that of
 # `minipy --trace-stmt examples/NAME.py`, NAME.decide.json that of
-# `minipy --trace-decide examples/NAME.py`, and NAME.eval.json that of
-# `minipy --trace-eval examples/NAME.py`.
+# `minipy --trace-decide examples/NAME.py`, NAME.eval.json that of
+# `minipy --trace-eval examples/NAME.py`, and NAME.heap.json that of
+# `minipy --trace-heap examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -61,6 +66,18 @@ run_cases --tokens tests/cases out
 run_cases --ast tests/parse ast
 run_cases "" tests/run out
 
+for f in tests/run/*.py; do
+    "$MINIPY" --refs "$f" > /dev/null 2> "$tmp/err"
+    last=$(tail -n 1 "$tmp/err")
+    case $last in
+        "[refs] 0 objects alive: "*"; static objects back to their starting counts")
+            pass=$((pass + 1)) ;;
+        *)
+            echo "FAIL $f: --refs says: $last"
+            fail=$((fail + 1)) ;;
+    esac
+done
+
 for t in tests/traces/*.json; do
     name=$(basename "$t" .json)
     case $name in
@@ -68,6 +85,7 @@ for t in tests/traces/*.json; do
         *.stmt) mode=--trace-stmt; name=${name%.stmt} ;;
         *.decide) mode=--trace-decide; name=${name%.decide} ;;
         *.eval) mode=--trace-eval; name=${name%.eval} ;;
+        *.heap) mode=--trace-heap; name=${name%.heap} ;;
         *) mode=--trace ;;
     esac
     "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null

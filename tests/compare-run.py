@@ -18,7 +18,8 @@ import sys
 
 # Programs whose difference from CPython is intended at this lesson.
 EXPECTED = {
-    "bools.py": "minipy has no bools: True, False and comparisons print as 1 and 0",
+    "bool-ops.py": "bool has no operators of its own yet: True & True is the int 1",
+    "identity.py": "minipy makes a new int object for every constant and result",
     "err-overflow-add.py": "minipy's ints are 64-bit; CPython's grow as needed",
     "err-overflow-mul.py": "minipy's ints are 64-bit; CPython's grow as needed",
     "err-overflow-power.py": "minipy's ints are 64-bit; CPython's grow as needed",
@@ -30,8 +31,9 @@ EXPECTED = {
     "err-true-division.py": "'/' makes a float, and minipy has no floats",
     "err-string.py": "no strings yet",
     "err-def.py": "no functions yet",
-    "err-call.py": "no calls yet but print()",
-    "err-print-value.py": "no None yet, so print()'s value cannot be used",
+    "err-call.py": "no calls yet but print() and type()",
+    "err-print-name.py": "functions are not objects yet",
+    "err-assign-type.py": "a call names print or type directly, so they cannot be assigned to",
 }
 
 

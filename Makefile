@@ -4,9 +4,9 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
 
 SRC = src/main.c src/tokenizer.c src/trace.c src/arena.c src/ast.c src/literal.c \
-      src/parser.c src/ptrace.c src/strace.c src/dtrace.c src/eval.c src/etrace.c
+      src/parser.c src/ptrace.c src/strace.c src/dtrace.c src/eval.c src/etrace.c src/htrace.c src/object.c
 HDR = src/token.h src/tokenizer.h src/trace.h src/arena.h src/ast.h src/literal.h \
-      src/parser.h src/ptrace.h src/strace.h src/dtrace.h src/eval.h src/etrace.h
+      src/parser.h src/ptrace.h src/strace.h src/dtrace.h src/eval.h src/etrace.h src/htrace.h src/object.h
 
 minipy: $(SRC) $(HDR)
 	$(CC) $(CFLAGS) -o $@ $(SRC)

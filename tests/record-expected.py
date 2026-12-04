@@ -6,7 +6,8 @@ tests/parse/NAME.ast and NAME.err from `minipy --ast`, tests/run/NAME.out
 and NAME.err from running `minipy NAME.py`, and every
 tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
 `--trace-expr`, NAME.stmt.json from `--trace-stmt`, NAME.decide.json from
-`--trace-decide`, NAME.eval.json from `--trace-eval`) on examples/NAME.py.
+`--trace-decide`, NAME.eval.json from `--trace-eval`, NAME.heap.json from
+`--trace-heap`) on examples/NAME.py.
 A NAME.err left over from an input that no longer fails is reported, not
 removed. Review the diff before committing.
 """
@@ -16,7 +17,7 @@ import subprocess
 import sys
 
 MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-decide",
-         ".eval": "--trace-eval"}
+         ".eval": "--trace-eval", ".heap": "--trace-heap"}
 
 
 def main():

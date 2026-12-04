@@ -1,0 +1,1 @@
+tests/run/err-type-compare.py:1:7: error: TypeError: '<' not supported between instances of 'NoneType' and 'int'

@@ -1,0 +1,1 @@
+tests/run/err-type-add.py:1:7: error: TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'

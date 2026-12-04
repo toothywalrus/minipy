@@ -1,0 +1,4 @@
+<class 'int'> <class 'bool'> <class 'NoneType'>
+<class 'type'> <class 'type'>
+True True True True
+<class 'int'> <class 'bool'> <class 'type'>
