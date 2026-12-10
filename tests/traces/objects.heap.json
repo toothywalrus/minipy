@@ -201,7 +201,7 @@
      {"id": "t-bool", "title": "bool", "fields": [{"t": "refcnt 1"}, {"t": "type", "to": "t-type"}, {"t": "name \"bool\""}, {"t": "dealloc static_dealloc"}, {"t": "repr bool_repr"}]},
      {"id": "t-int", "title": "int", "fields": [{"t": "refcnt 1"}, {"t": "type", "to": "t-type"}, {"t": "name \"int\""}, {"t": "dealloc int_dealloc"}, {"t": "repr int_repr"}]},
      {"id": "t-type", "title": "type", "fields": [{"t": "refcnt 1"}, {"t": "type", "to": "t-type"}, {"t": "name \"type\""}, {"t": "dealloc static_dealloc"}, {"t": "repr type_repr"}]}]}]},
-{"caption": "The program has ended: 2 int objects were made and 2 freed.",
+{"caption": "The program has ended: 2 heap objects were made and 2 freed.",
  "rows": [{"label": "variables", "items": []},
    {"label": "objects", "items": [{"id": "None", "title": "None", "fields": [{"t": "refcnt 1"}, {"t": "type", "to": "t-NoneType"}]},
      {"id": "True", "title": "True", "fields": [{"t": "refcnt 1"}, {"t": "type", "to": "t-bool"}, {"t": "value 1"}]},

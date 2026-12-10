@@ -157,7 +157,10 @@ static void expr_title(char *buf, size_t size, const Expr *e)
         snprintf(buf, size, "BoolOp %s", e->v.BoolOp.op == And ? "and" : "or");
         break;
     case Call_kind:
-        snprintf(buf, size, "Call %s", e->v.Call.func->v.Name.id);
+        if (e->v.Call.func->kind == Name_kind)
+            snprintf(buf, size, "Call %s", e->v.Call.func->v.Name.id);
+        else            /* xs.append(v): the function is an Attribute */
+            snprintf(buf, size, "Call .%s", e->v.Call.func->v.Attribute.attr);
         break;
     default:
         snprintf(buf, size, "%s", expr_kind_name(e->kind));
@@ -277,7 +280,10 @@ static void statement_tree(ETrace *tr, const Stmt *s, const EStep *now)
     char sub[64] = "";
     switch (s->kind) {
     case Assign_kind:
-        snprintf(sub, sizeof sub, "to %s", s->v.Assign.targets.items[0]->v.Name.id);
+        if (s->v.Assign.targets.items[0]->kind == Name_kind)
+            snprintf(sub, sizeof sub, "to %s", s->v.Assign.targets.items[0]->v.Name.id);
+        else
+            snprintf(sub, sizeof sub, "to an item");
         items[n] = s->v.Assign.value; edges[n++] = "value";
         break;
     case AugAssign_kind:

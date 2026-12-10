@@ -41,7 +41,9 @@ static void on_object(Object *o, bool made)
         tr->made++;
         if (tr->nobjs < HTRACE_OBJS) {
             HObj *h = &tr->objs[tr->nobjs++];
-            *h = (HObj){ .o = o, .id = tr->made, .tname = o->type->name, .shown = -1 };
+            const char *dealloc = slot_function_name((void (*)(void))o->type->dealloc);
+            *h = (HObj){ .o = o, .id = tr->made, .tname = o->type->name,
+                         .dealloc = dealloc ? dealloc : "its dealloc function", .shown = -1 };
             object_repr(o, h->value, sizeof h->value);
         }
         return;
@@ -78,6 +80,15 @@ static const char *title_of(HTrace *tr, const Object *o, bool freed)
         name_of(tr, o, !freed, id, title, sizeof title))
         return title;
     return "an object not drawn";
+}
+
+/* The dealloc function of a drawn object's type, for the captions. */
+static const char *dealloc_of(HTrace *tr, const Object *o)
+{
+    for (int i = 0; i < tr->nobjs; i++)
+        if (tr->objs[i].o == o)
+            return tr->objs[i].dealloc;
+    return "its dealloc function";
 }
 
 /* An object a step released: freed by now, or still alive. */
@@ -313,9 +324,11 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
             tr->stmt = NULL;
             n = snprintf(text, sizeof text, "The program is over, and eval_free() gives back "
                          "%s's reference to %s", s->name, title_of(tr, s->old, true));
-            snprintf(text + n, sizeof text - (size_t)n, "%s",
-                     was_freed(tr, s->old) ? ". Its count reaches 0, and int_dealloc(), the "
-                     "dealloc slot of its type, frees it." : ".");
+            if (was_freed(tr, s->old))
+                snprintf(text + n, sizeof text - (size_t)n, ". Its count reaches 0, and %s(), "
+                         "the dealloc slot of its type, frees it.", dealloc_of(tr, s->old));
+            else
+                snprintf(text + n, sizeof text - (size_t)n, ".");
             frame(tr, ev, text, NULL);
             return;
         }
@@ -325,8 +338,8 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
             n += snprintf(t + n, room - (size_t)n, " %s no longer refers to %s, so store() "
                           "gives back that reference.", s->name, title_of(tr, s->old, true));
         if (s->old && was_freed(tr, s->old))
-            snprintf(t + n, room - (size_t)n, " Its count reaches 0, and int_dealloc(), the "
-                     "dealloc slot of its type, frees it.");
+            snprintf(t + n, room - (size_t)n, " Its count reaches 0, and %s(), the "
+                     "dealloc slot of its type, frees it.", dealloc_of(tr, s->old));
         frame(tr, ev, text, s->value);
         return;
     case ESTEP_VALUE:
@@ -339,6 +352,9 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
         if (e->v.Constant.kind == CONST_INT)
             snprintf(t, room, "eval() makes a new int object, %s, for the constant %.*s and "
                      "returns the one reference to it.", v, e->v.Constant.len, e->v.Constant.s);
+        else if (e->v.Constant.kind == CONST_FLOAT || e->v.Constant.kind == CONST_STR)
+            snprintf(t, room, "eval() makes a new %s object, %s, for the constant and "
+                     "returns the one reference to it.", s->value->type->name, v);
         else
             snprintf(t, room, "eval() returns a new reference to %s, a static object.", v);
         break;
@@ -346,17 +362,24 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
         snprintf(t, room, "eval() looks up %s and returns a new reference to %s.",
                  e->v.Name.id, v);
         break;
-    case Call_kind:
-        if (strcmp(e->v.Call.func->v.Name.id, "print") == 0)
+    case Call_kind: {
+        /* print(...), type(x), len(x) and the like, or xs.append(v). */
+        const Expr *f = e->v.Call.func;
+        const char *name = f->kind == Name_kind ? f->v.Name.id : f->v.Attribute.attr;
+        if (strcmp(name, "print") == 0)
             snprintf(t, room, "print() writes \"%s\", gives back its references to its "
                      "arguments, and returns a new reference to None.", tr->printed);
-        else
+        else if (strcmp(name, "type") == 0)
             snprintf(t, room, "type() reads the type pointer in its argument's header, "
                      "returns a new reference to that type object, %s, and gives back its "
                      "reference to the argument.", v);
+        else
+            snprintf(t, room, "%s() returns a new reference to %s, and the call gives back "
+                     "its references to the arguments.", name, v);
         break;
+    }
     case BinOp_kind:
-        snprintf(t, room, "binop() makes a new int object, %s, for the result, and eval() "
+        snprintf(t, room, "binop() returns a new reference to the result, %s, and eval() "
                  "gives back its references to the operands.", v);
         break;
     case Compare_kind:
@@ -373,7 +396,7 @@ void htrace_end(HTrace *tr, const Eval *ev)
 {
     char text[200];
     tr->stmt = NULL;
-    snprintf(text, sizeof text, "%s%d int objects were made and %" PRId64 " freed.",
+    snprintf(text, sizeof text, "%s%d heap objects were made and %" PRId64 " freed.",
              ev->error ? "Stopped with an error. " : "The program has ended: ", tr->made,
              objects_freed);
     frame(tr, ev, text, NULL);

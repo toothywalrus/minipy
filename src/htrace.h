@@ -18,6 +18,7 @@ typedef struct {
     Object *o;                  /* compared, never read once freed */
     int id;                     /* int #1, #2... in the order they were made */
     const char *tname;          /* its type's name, kept for once it is freed */
+    const char *dealloc;        /* its type's dealloc function, "int_dealloc" */
     char value[48];             /* its repr when made, cut short if long */
     int64_t shown;              /* its count in the frame before, -1 if new */
     bool freed;                 /* freed since the frame before */
