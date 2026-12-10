@@ -173,7 +173,7 @@ static void type_ready(TypeObject *type)
 void objects_init(void)
 {
     TypeObject *types[] = { &Type_Type, &Int_Type, &Bool_Type, &Float_Type, &Str_Type,
-                            &List_Type, &Tuple_Type, &NoneType_Type,
+                            &List_Type, &Tuple_Type, &Dict_Type, &NoneType_Type,
                             &NotImplementedType_Type };
     for (size_t i = 0; i < sizeof types / sizeof types[0]; i++)
         type_ready(types[i]);
@@ -440,8 +440,8 @@ int is_true(Object *v)
         return 0;
     if (v->type->as_number && v->type->as_number->nb_bool)
         return v->type->as_number->nb_bool(v);
-    if (v->type->as_sequence && v->type->as_sequence->sq_length) {
-        int64_t n = v->type->as_sequence->sq_length(v);
+    if ((v->type->as_sequence && v->type->as_sequence->sq_length) || v->type->length) {
+        int64_t n = object_length(v);
         return n < 0 ? -1 : n != 0;
     }
     return 1;
@@ -465,6 +465,8 @@ int64_t object_length(Object *o)
 {
     if (o->type->as_sequence && o->type->as_sequence->sq_length)
         return o->type->as_sequence->sq_length(o);
+    if (o->type->length)
+        return o->type->length(o);
     err_format("TypeError: object of type '%s' has no len()", o->type->name);
     return -1;
 }
@@ -483,6 +485,28 @@ Object *object_getitem(Object *o, Object *key)
         return o->type->subscript(o, key);
     err_format("TypeError: '%s' object is not subscriptable", o->type->name);
     return NULL;
+}
+
+/* PySequence_Contains(): the container's sq_contains. CPython would then
+   iterate over the container; minipy has no iteration yet, and every
+   container it has fills sq_contains. */
+int object_contains(Object *container, Object *item)
+{
+    SequenceMethods *sq = container->type->as_sequence;
+    if (sq && sq->sq_contains)
+        return sq->sq_contains(container, item);
+    err_format("TypeError: argument of type '%s' is not a container or iterable",
+               container->type->name);
+    return -1;
+}
+
+/* PyObject_DelItem(): the mapping's ass_subscript with no value. */
+int object_delitem(Object *o, Object *key)
+{
+    if (o->type->ass_subscript)
+        return o->type->ass_subscript(o, key, NULL);
+    err_format("TypeError: '%s' object doesn't support item deletion", o->type->name);
+    return -1;
 }
 
 int object_setitem(Object *o, Object *key, Object *value)
@@ -507,9 +531,10 @@ int static_objects_changed(char *buf, size_t size)
 {
     Object *statics[] = { &Type_Type.base, &Int_Type.base, &Bool_Type.base,
                           &Float_Type.base, &Str_Type.base, &List_Type.base,
-                          &Tuple_Type.base, &NoneType_Type.base,
+                          &Tuple_Type.base, &Dict_Type.base, &NoneType_Type.base,
                           &NotImplementedType_Type.base, None, True, False, NotImplemented };
-    const char *names[] = { "type", "int", "bool", "float", "str", "list", "tuple", "NoneType", "NotImplementedType",
+    const char *names[] = { "type", "int", "bool", "float", "str", "list", "tuple", "dict",
+                            "NoneType", "NotImplementedType",
                             "None", "True", "False", "NotImplemented" };
     int n = 0;
     size_t used = 0;
@@ -536,7 +561,8 @@ static const SlotName object_slot_names[] = {
 const char *slot_function_name(void (*fn)(void))
 {
     const SlotName *tables[] = { object_slot_names, int_slot_names, float_slot_names,
-                                 str_slot_names, list_slot_names, tuple_slot_names };
+                                 str_slot_names, list_slot_names, tuple_slot_names,
+                                 dict_slot_names };
     for (size_t t = 0; t < sizeof tables / sizeof tables[0]; t++)
         for (const SlotName *s = tables[t]; s->name; s++)
             if (s->fn == fn)

@@ -1,0 +1,45 @@
+Module(
+  body=[
+    Delete(
+      targets=[
+        Name(id='x', ctx=Del())]),
+    Delete(
+      targets=[
+        Name(id='a', ctx=Del()),
+        Subscript(
+          value=Name(id='b'),
+          slice=Constant(value=0),
+          ctx=Del())]),
+    Delete(
+      targets=[
+        Tuple(
+          elts=[
+            Name(id='a', ctx=Del()),
+            Name(id='b', ctx=Del())],
+          ctx=Del()),
+        List(
+          elts=[
+            Name(id='c', ctx=Del()),
+            Attribute(
+              value=Name(id='d'),
+              attr='e',
+              ctx=Del())],
+          ctx=Del())]),
+    Delete(
+      targets=[
+        Name(id='x', ctx=Del())]),
+    Delete(
+      targets=[
+        Subscript(
+          value=Subscript(
+            value=Name(id='a'),
+            slice=Constant(value=1)),
+          slice=Constant(value=2),
+          ctx=Del()),
+        Subscript(
+          value=Call(
+            func=Name(id='f'),
+            args=[
+              Name(id='x')]),
+          slice=Constant(value=0),
+          ctx=Del())])])

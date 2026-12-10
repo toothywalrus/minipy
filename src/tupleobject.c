@@ -162,10 +162,16 @@ static Object *tuple_subscript(Object *self, Object *key)
     return incref(as_tuple(self)->items[i]);
 }
 
+static int tuple_contains(Object *self, Object *item)
+{
+    return items_contain(as_tuple(self)->items, as_tuple(self)->size, item);
+}
+
 static SequenceMethods tuple_as_sequence = {
     .sq_length = tuple_length,
     .sq_concat = tuple_concat,
     .sq_repeat = tuple_repeat,
+    .sq_contains = tuple_contains,
 };
 
 TypeObject Tuple_Type = {
@@ -179,5 +185,5 @@ TypeObject Tuple_Type = {
 const SlotName tuple_slot_names[] = {
     SLOT(tuple_dealloc), SLOT(tuple_repr), SLOT(tuple_hash), SLOT(tuple_richcompare),
     SLOT(tuple_length), SLOT(tuple_concat), SLOT(tuple_repeat), SLOT(tuple_subscript),
-    { NULL, NULL }
+    SLOT(tuple_contains), { NULL, NULL }
 };

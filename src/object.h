@@ -38,6 +38,7 @@ typedef int64_t (*LenFunc)(Object *a);          /* -1 on error */
 typedef int64_t (*HashFunc)(Object *a);         /* -1 on error */
 typedef Object *(*SizeArgFunc)(Object *a, int64_t n);
 typedef int (*ObjObjArgFunc)(Object *a, Object *key, Object *value);  /* 0, or -1 */
+typedef int (*ObjObjFunc)(Object *a, Object *b);   /* 1, 0, or -1 on error */
 typedef char *(*ReprAllocFunc)(Object *a);      /* malloc()ed, or NULL on error */
 
 /* The comparisons, in CPython's order (Py_LT to Py_GE). */
@@ -75,6 +76,7 @@ typedef struct {
     SizeArgFunc sq_repeat;
     BinaryFunc sq_inplace_concat;   /* a += b; NULL: sq_concat */
     SizeArgFunc sq_inplace_repeat;  /* a *= n; NULL: sq_repeat */
+    ObjObjFunc sq_contains;     /* item in a: sq_contains(a, item) */
 } SequenceMethods;
 
 /* What every type provides. A NULL slot is filled from base_type by
@@ -91,8 +93,10 @@ struct TypeObject {
                                    made of other objects' reprs */
     NumberMethods *as_number;   /* NULL: no number slots at all */
     SequenceMethods *as_sequence;   /* NULL: not a sequence */
+    LenFunc length;             /* len(o) of a mapping: CPython's mp_length */
     BinaryFunc subscript;       /* o[key]: CPython's mp_subscript */
-    ObjObjArgFunc ass_subscript;    /* o[key] = value: mp_ass_subscript */
+    ObjObjArgFunc ass_subscript;    /* o[key] = value: mp_ass_subscript; with
+                                   value NULL, del o[key] */
     RichCmpFunc richcompare;
     HashFunc hash;              /* NULL: unhashable */
     UnaryFunc str;              /* str(o); NULL: the repr */
@@ -169,8 +173,54 @@ typedef struct {
     Object *items[];
 } TupleObject;
 
+/* A dict, as CPython's PyDictObject with a combined table: the header, the
+   number of items, and a pointer to a separate block, the keys object,
+   which holds the hash table and the entries. keys is NULL until the
+   first item is added, as CPython's empty dicts share Py_EMPTY_KEYS.
+
+   The keys object is two arrays after a small header. indices is the hash
+   table: 1 << log2_size slots, each holding the number of an entry, or
+   DKIX_EMPTY (never used) or DKIX_DUMMY (its entry was deleted); a slot
+   takes 1, 2, 4 or 8 bytes, the fewest that can number every entry.
+   After it come the entries, in the order the keys were added: two
+   thirds as many as there are slots, so the table is never more than
+   two thirds full. A deleted entry keeps its place, with key and value
+   NULL, until the next resize; that is how a dict keeps its order. */
+typedef struct {
+    int64_t hash;               /* the key's hash, kept so a resize need not
+                                   ask the key again */
+    Object *key;                /* NULL: deleted */
+    Object *value;
+} DictEntry;
+
+typedef struct {
+    uint8_t log2_size;          /* the table has 1 << log2_size slots */
+    uint8_t log2_index_bytes;   /* and takes 1 << log2_index_bytes bytes */
+    int64_t usable;             /* entries that can still be appended */
+    int64_t nentries;           /* entries used so far, deleted ones too */
+    char indices[];             /* the table; then the entries */
+} DictKeys;
+
+#define DKIX_EMPTY (-1)
+#define DKIX_DUMMY (-2)
+#define DKIX_ERROR (-3)
+
+typedef struct {
+    Object base;
+    int64_t used;               /* items in the dict */
+    DictKeys *keys;             /* NULL: no item was ever added */
+} DictObject;
+
+static inline DictEntry *dict_entries(DictKeys *k)
+{
+    return (DictEntry *)(k->indices + ((size_t)1 << k->log2_index_bytes));
+}
+
+/* Slot i of the table: an entry's number, DKIX_EMPTY or DKIX_DUMMY. */
+int64_t dict_slot(const DictKeys *k, size_t i);
+
 extern TypeObject Type_Type, Int_Type, Bool_Type, Float_Type, Str_Type, List_Type, Tuple_Type,
-    NoneType_Type, NotImplementedType_Type;
+    Dict_Type, NoneType_Type, NotImplementedType_Type;
 
 /* The static objects: made by the C compiler, never freed. True and False
    are ints whose type is bool, as in CPython. */
@@ -214,11 +264,44 @@ Object *tuple_from(Object **items, int64_t n);
 Object *list_append(Object *list, Object *v);
 Object *list_pop(Object *list, bool has_index, Object *index);
 
+/* A new empty dict, as {} makes. */
+Object *dict_new(void);
+
+/* A dict display, {k0: v0, k1: v1}: kv holds k0, v0, k1, v1..., n pairs,
+   whose references it takes. A table big enough for n items is allocated
+   first, as CPython's _PyDict_FromItems() does. A new reference, or NULL
+   with an error set (an unhashable key). */
+Object *dict_from(Object **kv, int64_t n);
+
+/* d[key] = value. The dict takes its own references to key and value; the
+   caller keeps its own. 0, or -1 with an error set. */
+int dict_setitem(Object *d, Object *key, Object *value);
+
+/* d[key]: 1 and a new reference in *value, 0 if the key is not there, or
+   -1 with an error set, as CPython's PyDict_GetItemRef(). */
+int dict_getitem_ref(Object *d, Object *key, Object **value);
+
+/* The next item of the dict in order, from *pos (start at 0): true, with
+   borrowed references in *key and *value (either may be NULL), or false
+   at the end, as CPython's PyDict_Next(). */
+bool dict_next(const Object *d, int64_t *pos, Object **key, Object **value);
+
+/* item in container, as CPython's PySequence_Contains(): 1, 0, or -1
+   with an error set. */
+int object_contains(Object *container, Object *item);
+
+/* del o[key]: 0, or -1 with an error set. */
+int object_delitem(Object *o, Object *key);
+
 /* Compare two arrays of items as Python compares lists and tuples: item
    by item until two differ (an item is equal to itself), then by those
    two, or, if none differ, by length. A new reference to the result, or
    NULL with an error set. */
 Object *items_compare(Object **a, int64_t na, Object **b, int64_t nb, CmpOp op);
+
+/* item in a list or tuple of these n items: 1 if one of them is item or
+   equal to it, comparing in order, 0 if none, -1 with an error set. */
+int items_contain(Object **items, int64_t n, Object *item);
 
 /* repr() of a list or tuple: open, the items' reprs joined by ", ",
    a comma after a single item if one_comma, then close; or open...close
@@ -370,6 +453,7 @@ extern const SlotName float_slot_names[];  /* floatobject.c */
 extern const SlotName str_slot_names[];    /* strobject.c */
 extern const SlotName list_slot_names[];   /* listobject.c */
 extern const SlotName tuple_slot_names[];  /* tupleobject.c */
+extern const SlotName dict_slot_names[];   /* dictobject.c */
 
 /* Called after a heap object is made and before one is freed, for the
    heap trace. NULL when nothing is tracing. */
@@ -473,5 +557,41 @@ typedef struct {
 } ListStep;
 
 extern void (*list_hook)(const ListStep *step);
+
+/* What the dict code does, for the --trace-dict figure. NULL when nothing
+   is tracing. A step lists the table slots it looked at, in order, and
+   what each held: an entry's number, DKIX_EMPTY or DKIX_DUMMY. */
+typedef enum {
+    DICT_MADE,      /* a dict display or {} made dict; log2_size is its
+                       table's size, 0 if it has none yet */
+    DICT_LOOKUP,    /* a search for key, for d[key], key in d, d[key] =
+                       value or del d[key]: found is the entry, or
+                       DKIX_EMPTY; slot is the last slot looked at */
+    DICT_INSERT,    /* d[key] = value, after a search that did not find
+                       it: entry found was added, and its number put in
+                       slot, which find_empty_slot() chose; the probes
+                       are find_empty_slot()'s */
+    DICT_REPLACE,   /* d[key] = value, after a search that found it in
+                       entry found: the value is replaced */
+    DICT_DELETE,    /* del d[key], after a search that found it: entry
+                       found is cleared, and slot becomes DKIX_DUMMY */
+    DICT_RESIZE,    /* the table was rebuilt from old_log2 to log2_size
+                       slots, for used items */
+} DictStepKind;
+
+#define DICT_PROBES 8           /* probes kept in a step; more are counted */
+
+typedef struct {
+    DictStepKind kind;
+    const Object *dict, *key;
+    int64_t hash;
+    int64_t slots[DICT_PROBES], held[DICT_PROBES];
+    int nprobes;                /* may exceed DICT_PROBES */
+    int64_t found, slot;
+    int old_log2, log2_size;
+    int64_t used;
+} DictStep;
+
+extern void (*dict_hook)(const DictStep *step);
 
 #endif

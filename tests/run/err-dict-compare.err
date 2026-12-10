@@ -1,0 +1,1 @@
+tests/run/err-dict-compare.py:1:7: error: TypeError: '<' not supported between instances of 'dict' and 'dict'

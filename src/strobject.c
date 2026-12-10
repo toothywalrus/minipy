@@ -415,10 +415,32 @@ static Object *str_subscript(Object *self, Object *key)
     return str_done(r);
 }
 
+/* sub in s: whether sub occurs in s, code point by code point. CPython's
+   PyUnicode_Contains() searches with a faster algorithm (stringlib's
+   fastsearch); this one tries every position. */
+static int str_contains(Object *self, Object *sub)
+{
+    if (!is_str(sub)) {
+        err_format("TypeError: 'in <string>' requires string as left operand, not %s",
+                   sub->type->name);
+        return -1;
+    }
+    int64_t n = as_str(self)->length, m = as_str(sub)->length;
+    for (int64_t i = 0; i + m <= n; i++) {
+        int64_t j = 0;
+        while (j < m && str_read(self, i + j) == str_read(sub, j))
+            j++;
+        if (j == m)
+            return 1;
+    }
+    return 0;
+}
+
 static SequenceMethods str_as_sequence = {
     .sq_length = str_length,
     .sq_concat = str_concat,
     .sq_repeat = str_repeat,
+    .sq_contains = str_contains,
 };
 
 TypeObject Str_Type = {
@@ -432,6 +454,6 @@ TypeObject Str_Type = {
 const SlotName str_slot_names[] = {
     SLOT(str_dealloc), SLOT(str_repr_slot), SLOT(str_str), SLOT(str_length),
     SLOT(str_concat), SLOT(str_repeat), SLOT(str_subscript), SLOT(str_richcompare),
-    SLOT(str_hash),
+    SLOT(str_hash), SLOT(str_contains),
     { NULL, NULL }
 };

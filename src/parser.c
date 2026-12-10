@@ -1012,28 +1012,33 @@ static Expr *invalid_target(Expr *e)
     }
 }
 
-/* Mark a valid target as assigned to: ctx=Store(), down into tuples and
-   lists. The parts inside an attribute or subscript stay Load: in
-   a.b = 1, a is read. */
-static void set_store(Expr *e)
+/* Mark a valid target as assigned to, ctx=Store(), or deleted, ctx=Del(),
+   down into tuples and lists. The parts inside an attribute or subscript
+   stay Load: in a.b = 1 and del a.b, a is read. */
+static void set_ctx(Expr *e, ExprContext ctx)
 {
     switch (e->kind) {
-    case Name_kind: e->v.Name.ctx = Store; break;
-    case Attribute_kind: e->v.Attribute.ctx = Store; break;
-    case Subscript_kind: e->v.Subscript.ctx = Store; break;
+    case Name_kind: e->v.Name.ctx = ctx; break;
+    case Attribute_kind: e->v.Attribute.ctx = ctx; break;
+    case Subscript_kind: e->v.Subscript.ctx = ctx; break;
     case List_kind:
-        e->v.List.ctx = Store;
+        e->v.List.ctx = ctx;
         for (int i = 0; i < e->v.List.elts.n; i++)
-            set_store(e->v.List.elts.items[i]);
+            set_ctx(e->v.List.elts.items[i], ctx);
         break;
     case Tuple_kind:
-        e->v.Tuple.ctx = Store;
+        e->v.Tuple.ctx = ctx;
         for (int i = 0; i < e->v.Tuple.elts.n; i++)
-            set_store(e->v.Tuple.elts.items[i]);
+            set_ctx(e->v.Tuple.elts.items[i], ctx);
         break;
     default:
         break;
     }
+}
+
+static void set_store(Expr *e)
+{
+    set_ctx(e, Store);
 }
 
 /* assignment: (target '=')+ star_expressions. Each target was parsed as an
@@ -1094,7 +1099,7 @@ static Stmt *aug_assignment(Parser *p, Token start, Expr *target, Operator op)
 }
 
 static const char *const unsupported_simple[] = {
-    "del", "global", "nonlocal", "import", "from", "raise", "assert", NULL
+    "global", "nonlocal", "import", "from", "raise", "assert", NULL
 };
 static const char *const unsupported_compound[] = {
     "for", "with", "try", "class", "async", NULL
@@ -1112,7 +1117,36 @@ static bool reject_statement(Parser *p, const char *const *keywords)
     return false;
 }
 
-/* simple_stmt: pass | break | continue | 'return' [star_expressions]
+/* del_stmt: 'del' del_targets, where del_targets is targets separated by
+   commas, with an optional comma at the end: del a, b[0] has two targets,
+   del (a, b) one, a tuple. Each must be something that can be assigned to,
+   and is marked Del. CPython words the error as for assignment, with
+   "delete" (invalid_del_stmt in Grammar/python.gram). */
+static Stmt *del_stmt(Parser *p, Token start)
+{
+    advance(p);
+    Vec targets = { 0 };
+    do {
+        Expr *e = expression(p);
+        if (!e) {
+            free(targets.items);
+            return NULL;
+        }
+        Expr *bad = invalid_target(e);
+        if (bad) {
+            free(targets.items);
+            return error_at(p, bad->pos.lineno, bad->pos.col_offset, "cannot delete %s",
+                            expr_name(bad));
+        }
+        set_ctx(e, Del);
+        vec_push(&targets, e);
+    } while (accept(p, TOK_COMMA) && starts_expression(p));
+    Stmt *s = new_stmt(p, Delete_kind, start);
+    s->v.Delete.targets = vec_exprs(p, &targets);
+    return s;
+}
+
+/* simple_stmt: pass | break | continue | 'return' [star_expressions] | del_stmt
               | assignment | augmented assignment | star_expressions */
 static Stmt *simple_stmt(Parser *p)
 {
@@ -1133,6 +1167,10 @@ static Stmt *simple_stmt(Parser *p)
         Stmt *s = new_stmt(p, Return_kind, start);
         s->v.Return.value = value;
         return s;
+    }
+    if (at_keyword(p, "del")) {
+        decide(p, "simple_stmt", "a Delete");
+        return del_stmt(p, start);
     }
     if (reject_statement(p, unsupported_simple))
         return NULL;

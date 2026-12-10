@@ -1,0 +1,1 @@
+tests/run/err-dict-display-unhashable.py:1:5: error: TypeError: cannot use 'tuple' as a dict key (unhashable type: 'list')

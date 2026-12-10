@@ -163,6 +163,10 @@ static void write_stmt(const STrace *tr, const Stmt *s, const char *edge, const 
         stmts(tr, &first, "body", s->v.If.body);
         stmts(tr, &first, "orelse", s->v.If.orelse);
         break;
+    case Delete_kind:
+        for (int i = 0; i < s->v.Delete.targets.n; i++)
+            leaf(tr, &first, "targets", s->v.Delete.targets.items[i]);
+        break;
     case Expr_kind: leaf(tr, &first, "value", s->v.Expr.value); break;
     case Pass_kind: case Break_kind: case Continue_kind: break;
     }

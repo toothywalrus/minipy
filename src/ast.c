@@ -38,7 +38,7 @@ const char *unary_operator_name(UnaryOperator op) { return unary_names[op]; }
 const char *cmp_operator_name(CmpOperator op) { return cmp_names[op]; }
 static const char *const stmt_names[] = {
     "FunctionDef", "Return", "Assign", "AugAssign", "While", "If", "Expr",
-    "Pass", "Break", "Continue",
+    "Pass", "Break", "Continue", "Delete",
 };
 
 const char *expr_kind_name(ExprKind kind) { return expr_names[kind]; }
@@ -220,6 +220,8 @@ static void ctx(Node *nd, ExprContext c)
 {
     if (c == Store)
         empty_node(nd, "ctx", "Store");
+    else if (c == Del)
+        empty_node(nd, "ctx", "Del");
 }
 
 static void constant(Node *nd, const Expr *e)
@@ -395,6 +397,9 @@ static char *format_stmt(const Stmt *s, int level, int attributes)
     case Assign_kind:
         expr_list(&nd, "targets", s->v.Assign.targets);
         child(&nd, "value", s->v.Assign.value);
+        break;
+    case Delete_kind:
+        expr_list(&nd, "targets", s->v.Delete.targets);
         break;
     case AugAssign_kind:
         child(&nd, "target", s->v.AugAssign.target);

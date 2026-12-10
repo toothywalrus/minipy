@@ -16,7 +16,7 @@ typedef enum { Add, Sub, Mult, MatMult, Div, Mod, Pow, LShift, RShift,
 typedef enum { Invert, Not, UAdd, USub } UnaryOperator;
 typedef enum { And, Or } BoolOperator;
 typedef enum { Eq, NotEq, Lt, LtE, Gt, GtE, Is, IsNot, In, NotIn } CmpOperator;
-typedef enum { Load, Store } ExprContext;
+typedef enum { Load, Store, Del } ExprContext;
 
 typedef struct Expr Expr;
 typedef struct Keyword Keyword;
@@ -79,7 +79,7 @@ typedef struct { ArgList args; ExprList defaults; } Arguments;
 
 typedef enum {
     FunctionDef_kind, Return_kind, Assign_kind, AugAssign_kind, While_kind,
-    If_kind, Expr_kind, Pass_kind, Break_kind, Continue_kind
+    If_kind, Expr_kind, Pass_kind, Break_kind, Continue_kind, Delete_kind
 } StmtKind;
 
 struct Stmt {
@@ -88,6 +88,7 @@ struct Stmt {
         struct { const char *name; Arguments *args; StmtList body; } FunctionDef;
         struct { Expr *value; } Return;                     /* value may be NULL */
         struct { ExprList targets; Expr *value; } Assign;   /* a = b = value */
+        struct { ExprList targets; } Delete;                /* del a, b[0] */
         struct { Expr *target; Operator op; Expr *value; } AugAssign;
         struct { Expr *test; StmtList body, orelse; } While;
         struct { Expr *test; StmtList body, orelse; } If;   /* elif: an If in orelse */

@@ -1,0 +1,1 @@
+tests/parse/err-del-call.py:1:5: error: cannot delete function call

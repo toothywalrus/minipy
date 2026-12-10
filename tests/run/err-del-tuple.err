@@ -1,0 +1,1 @@
+tests/run/err-del-tuple.py:2:5: error: TypeError: 'tuple' object doesn't support item deletion

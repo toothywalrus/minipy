@@ -118,11 +118,6 @@ static bool check_expr(Eval *ev, const Expr *e)
         return check_expr(ev, e->v.IfExp.test) && check_expr(ev, e->v.IfExp.body) &&
                check_expr(ev, e->v.IfExp.orelse);
     case Compare_kind:
-        for (int i = 0; i < e->v.Compare.ops.n; i++) {
-            CmpOperator op = e->v.Compare.ops.items[i];
-            if (op == In || op == NotIn)
-                return fail(ev, e->pos, "'%s' is not supported yet", op == In ? "in" : "not in");
-        }
         return check_expr(ev, e->v.Compare.left) && check_list(ev, e->v.Compare.comparators);
     case Constant_kind:
         switch (e->v.Constant.kind) {
@@ -164,9 +159,10 @@ static bool check_expr(Eval *ev, const Expr *e)
         return check_list(ev, e->v.List.elts);
     case Tuple_kind:
         return check_list(ev, e->v.Tuple.elts);
-    case Dict_kind: case Set_kind:
-        return fail(ev, e->pos, "%s displays are not supported yet",
-                    e->kind == Dict_kind ? "dict" : "set");
+    case Dict_kind:
+        return check_list(ev, e->v.Dict.keys) && check_list(ev, e->v.Dict.values);
+    case Set_kind:
+        return fail(ev, e->pos, "set displays are not supported yet");
     case Attribute_kind:
         return fail(ev, e->pos, "attributes are not supported yet");
     case Subscript_kind:
@@ -195,6 +191,27 @@ static bool check_target(Eval *ev, const Expr *t)
     if (is_function(t->v.Name.id))
         return fail(ev, t->pos, "assigning to '%s' is not supported yet", t->v.Name.id);
     return true;
+}
+
+/* del t: an item, or a tuple or list of targets. A name is a variable,
+   and variables are not in a dict until lesson 12. */
+static bool check_del_target(Eval *ev, const Expr *t)
+{
+    switch (t->kind) {
+    case Subscript_kind:
+        return check_target(ev, t);
+    case Tuple_kind: case List_kind: {
+        ExprList l = t->kind == Tuple_kind ? t->v.Tuple.elts : t->v.List.elts;
+        for (int i = 0; i < l.n; i++)
+            if (!check_del_target(ev, l.items[i]))
+                return false;
+        return true;
+    }
+    case Name_kind:
+        return fail(ev, t->pos, "deleting a variable is not supported yet");
+    default:
+        return fail(ev, t->pos, "attributes are not supported yet");
+    }
 }
 
 /* loops: how many while loops the statement is inside. The messages for
@@ -233,6 +250,11 @@ static bool check_stmt(Eval *ev, const Stmt *s, int loops)
                check_body(ev, s->v.If.orelse, loops);
     case Expr_kind:
         return check_expr(ev, s->v.Expr.value);
+    case Delete_kind:
+        for (int i = 0; i < s->v.Delete.targets.n; i++)
+            if (!check_del_target(ev, s->v.Delete.targets.items[i]))
+                return false;
+        return true;
     }
     return true;
 }
@@ -351,6 +373,12 @@ static Object *compare(Eval *ev, Pos pos, CmpOperator op, Object *a, Object *b)
                                  [LtE] = CMP_LE, [Gt] = CMP_GT, [GtE] = CMP_GE };
     if (op == Is || op == IsNot)        /* not a slot: the pointers */
         return bool_from((a == b) == (op == Is));
+    if (op == In || op == NotIn) {      /* the right operand's sq_contains */
+        int r = object_contains(b, a);
+        if (r < 0)
+            return raise(ev, pos);
+        return bool_from((r == 1) == (op == In));
+    }
     Object *r = rich_compare(a, b, cmp[op]);
     return r ? r : raise(ev, pos);
 }
@@ -521,6 +549,32 @@ static Object *display(Eval *ev, const Expr *e)
     return r;
 }
 
+/* {k: v, ...}: each key, then its value, left to right, as CPython
+   evaluates them; then the dict is made, which takes over their
+   references. */
+static Object *dict_display(Eval *ev, const Expr *e)
+{
+    int n = e->v.Dict.keys.n;
+    Object **kv = malloc(sizeof *kv * (size_t)(n ? 2 * n : 1));
+    if (!kv) {
+        perror("minipy");
+        exit(2);
+    }
+    for (int i = 0; i < 2 * n; i++) {
+        ExprList l = i % 2 ? e->v.Dict.values : e->v.Dict.keys;
+        kv[i] = eval(ev, l.items[i / 2]);
+        if (!kv[i]) {
+            while (i-- > 0)
+                decref(kv[i]);
+            free(kv);
+            return NULL;
+        }
+    }
+    Object *r = dict_from(kv, n);
+    free(kv);
+    return r ? r : raise(ev, e->pos);
+}
+
 static Object *call(Eval *ev, const Expr *e)
 {
     if (is_method_call(e))
@@ -663,6 +717,8 @@ static Object *eval_inner(Eval *ev, const Expr *e)
     case List_kind:
     case Tuple_kind:
         return display(ev, e);
+    case Dict_kind:
+        return dict_display(ev, e);
     case Subscript_kind:
         a = eval(ev, e->v.Subscript.value);
         if (!a)
@@ -722,6 +778,33 @@ static bool store_item(Eval *ev, const Expr *t, Object *v)
         return false;
     }
     int r = object_setitem(o, k, v);
+    decref(o);
+    decref(k);
+    if (r < 0)
+        raise(ev, t->pos);
+    return r == 0;
+}
+
+/* del t: o[k] deleted, the container and key evaluated first; a tuple
+   or list of targets deleted one at a time, left to right, as CPython
+   compiles it. */
+static bool del_target(Eval *ev, const Expr *t)
+{
+    if (t->kind == Tuple_kind || t->kind == List_kind) {
+        ExprList l = t->kind == Tuple_kind ? t->v.Tuple.elts : t->v.List.elts;
+        for (int i = 0; i < l.n; i++)
+            if (!del_target(ev, l.items[i]))
+                return false;
+        return true;
+    }
+    Object *o = eval(ev, t->v.Subscript.value), *k;
+    if (!o)
+        return false;
+    if (!(k = eval(ev, t->v.Subscript.slice))) {
+        decref(o);
+        return false;
+    }
+    int r = object_delitem(o, k);
     decref(o);
     decref(k);
     if (r < 0)
@@ -836,6 +919,11 @@ static Flow exec_inner(Eval *ev, const Stmt *s)
             if (f == FLOW_ERROR)
                 return FLOW_ERROR;
         }
+    case Delete_kind:
+        for (int i = 0; i < s->v.Delete.targets.n; i++)
+            if (!del_target(ev, s->v.Delete.targets.items[i]))
+                return FLOW_ERROR;
+        return FLOW_NEXT;
     case Pass_kind:
         return FLOW_NEXT;
     case Break_kind:

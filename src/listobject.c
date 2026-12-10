@@ -427,16 +427,43 @@ static Object *list_subscript(Object *self, Object *key)
 }
 
 /* xs[i] = v: the new item in, then the old one given back, which may free
-   it, as CPython's list_ass_item() does. */
+   it, as CPython's list_ass_item() does. With value NULL, del xs[i]: the
+   items after it move down a slot and list_resize() takes one off the
+   size, which may shrink the array. */
 static int list_ass_subscript(Object *self, Object *key, Object *value)
 {
     int64_t i;
-    if (!list_index(key, as_list(self)->size, &i, "list assignment index out of range"))
+    ListObject *l = as_list(self);
+    if (!list_index(key, l->size, &i, "list assignment index out of range"))
         return -1;
-    Object *old = as_list(self)->items[i];
-    as_list(self)->items[i] = incref(value);
+    Object *old = l->items[i];
+    if (value) {
+        l->items[i] = incref(value);
+    } else {
+        memmove(l->items + i, l->items + i + 1, (size_t)(l->size - 1 - i) * sizeof(Object *));
+        list_resize(l, l->size - 1);    /* shrinking cannot fail */
+    }
     decref(old);
     return 0;
+}
+
+/* item in xs: an item equal to it, or the item itself, as CPython's
+   list_contains(), which compares each item with it in order. */
+int items_contain(Object **items, int64_t n, Object *item)
+{
+    for (int64_t i = 0; i < n; i++) {
+        Object *x = incref(items[i]);
+        int cmp = equal_items(x, item);
+        decref(x);
+        if (cmp != 0)
+            return cmp;
+    }
+    return 0;
+}
+
+static int list_contains(Object *self, Object *item)
+{
+    return items_contain(as_list(self)->items, as_list(self)->size, item);
 }
 
 /* --------------------------------------------------------- the methods */
@@ -501,6 +528,7 @@ static SequenceMethods list_as_sequence = {
     .sq_repeat = list_repeat,
     .sq_inplace_concat = list_inplace_concat,
     .sq_inplace_repeat = list_inplace_repeat,
+    .sq_contains = list_contains,
 };
 
 TypeObject List_Type = {
@@ -514,6 +542,6 @@ TypeObject List_Type = {
 const SlotName list_slot_names[] = {
     SLOT(list_dealloc), SLOT(list_repr), SLOT(list_length), SLOT(list_concat),
     SLOT(list_repeat), SLOT(list_inplace_concat), SLOT(list_inplace_repeat),
-    SLOT(list_subscript), SLOT(list_ass_subscript), SLOT(list_richcompare),
+    SLOT(list_subscript), SLOT(list_ass_subscript), SLOT(list_richcompare), SLOT(list_contains),
     { NULL, NULL }
 };

@@ -1,8 +1,8 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 10 it runs programs whose values are objects: ints of any size,
- * floats, strs, lists, tuples, bools, None and types, with operators found in the types'
- * slots.
+ * At lesson 11 it runs programs whose values are objects: ints of any size,
+ * floats, strs, lists, tuples, dicts, bools, None and types, with operators
+ * found in the types' slots.
  *   minipy file.py                run the program
  *   minipy --refs file.py         run it, then report the objects left alive
  *   minipy --trace-eval file.py   the evaluator's steps as JSON
@@ -11,6 +11,7 @@
  *   minipy --trace-int file.py    the digit loops of big ints, as JSON
  *   minipy --trace-str file.py    how strs are built and hashed, as JSON
  *   minipy --trace-list file.py   how lists and tuples hold their items
+ *   minipy --trace-dict file.py   how dicts find, add and delete keys
  * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
@@ -38,6 +39,7 @@
 #include "itrace.h"
 #include "utrace.h"
 #include "ltrace.h"
+#include "mtrace.h"
 #include "eval.h"
 #include "tokenizer.h"
 #include "trace.h"
@@ -138,6 +140,7 @@ static int usage(void)
           "       minipy --trace-int FILE.py\n"
           "       minipy --trace-str FILE.py\n"
           "       minipy --trace-list FILE.py\n"
+          "       minipy --trace-dict FILE.py\n"
           "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
@@ -146,7 +149,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 8: ints of any size, and floats.\n", stderr);
+          "This is minipy at lesson 11: dicts.\n", stderr);
     return 2;
 }
 
@@ -226,7 +229,7 @@ static int parse(const char *path, char *src, int len, bool implicit_newline,
 
 typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP, RUN_TRACE_OPS,
                RUN_TRACE_INT, RUN_TRACE_STR,
-               RUN_TRACE_LIST } RunMode;
+               RUN_TRACE_LIST, RUN_TRACE_DICT } RunMode;
 
 /* --refs: what is left once the program is over and its variables are
    gone. Every heap object should have been freed, and every static object
@@ -257,6 +260,7 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
     ITrace itr;
     UTrace utr;
     LTrace ltr;
+    MTrace mtr;
     arena_init(&arena);
     tokenizer_init(&t, src, len, implicit_newline);
     parser_init(&p, &t, &arena);
@@ -300,6 +304,12 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
             ev.hook = ltrace_eval_step;
             ev.hook_ctx = &ltr;
         }
+        if (mode == RUN_TRACE_DICT) {
+            mtrace_begin(&mtr, stdout, src);
+            ev.out = NULL;
+            ev.hook = mtrace_eval_step;
+            ev.hook_ctx = &mtr;
+        }
         if (mode == RUN_TRACE_HEAP) {
             htrace_begin(&htr, stdout, src);
             ev.out = NULL;
@@ -325,6 +335,10 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
         }
         if (mode == RUN_TRACE_LIST) {
             ltrace_end(&ltr, &ev);
+            ev.hook = NULL;
+        }
+        if (mode == RUN_TRACE_DICT) {
+            mtrace_end(&mtr, &ev);
             ev.hook = NULL;
         }
     }
@@ -363,13 +377,14 @@ int main(int argc, char **argv)
     bool trace_int = strcmp(mode, "--trace-int") == 0;
     bool trace_str = strcmp(mode, "--trace-str") == 0;
     bool trace_list = strcmp(mode, "--trace-list") == 0;
+    bool trace_dict = strcmp(mode, "--trace-dict") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
                   strcmp(mode, "--trace-expr") == 0 || strcmp(mode, "--trace-stmt") == 0 ||
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
     if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap && !trace_ops &&
-        !trace_int && !trace_str && !trace_list)
+        !trace_int && !trace_str && !trace_list && !trace_dict)
         return usage();
 
     const char *path = argv[2];
@@ -385,6 +400,7 @@ int main(int argc, char **argv)
                  : trace_int ? run(path, src, len, implicit_newline, RUN_TRACE_INT)
                  : trace_str ? run(path, src, len, implicit_newline, RUN_TRACE_STR)
                  : trace_list ? run(path, src, len, implicit_newline, RUN_TRACE_LIST)
+                 : trace_dict ? run(path, src, len, implicit_newline, RUN_TRACE_DICT)
                  : parser ? parse(path, src, len, implicit_newline, mode)
                           : tokenize(path, src, len, implicit_newline, trace);
     free(src);

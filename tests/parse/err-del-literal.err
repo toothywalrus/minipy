@@ -1,0 +1,1 @@
+tests/parse/err-del-literal.py:1:8: error: cannot delete literal

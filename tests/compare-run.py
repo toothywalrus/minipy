@@ -30,6 +30,7 @@ EXPECTED = {
     "err-tuple-append.py": "CPython's traceback adds a hint: Did you mean to use a 'list' object?",
     "err-print-name.py": "functions are not objects yet",
     "err-assign-type.py": "a call names its function directly, so the name cannot be assigned to",
+    "err-del-name.py": "variables are not in a dict yet, so del of a name is refused",
 }
 
 

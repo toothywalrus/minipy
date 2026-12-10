@@ -6,10 +6,10 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-10` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-11` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
-of any size, floats, strs, lists, tuples, `True` and `False`, `None`, `NotImplemented`,
+of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
 and the types themselves. Operators, comparisons and truth are found in slots on
 the operands' types.
 
@@ -29,6 +29,7 @@ make fuzz-int   # random large ints through both: + - * // % & | ^ << >> /
 make fuzz-float # random doubles: minipy's float repr against CPython's
 make fuzz-str   # random strs of every kind through both
 make fuzz-list  # random list operations: contents and room, against CPython's
+make fuzz-dict  # random dict operations: contents and index table, against CPython's
 make expected   # rewrite tests/parse, tests/run and tests/traces; review the diff
 ```
 
@@ -46,6 +47,7 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-int examples/bigint.py       # the digit loops of big ints
 ./minipy --trace-str examples/strings.py      # strs built and hashed
 ./minipy --trace-list examples/lists.py       # lists growing, and a tuple
+./minipy --trace-dict examples/dicts.py       # a dict's index table and entries
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -147,7 +149,8 @@ not printable, from a table of Python 3.15.2's Unicode database
 (`src/printable.h`, written by `tools/gen-printable.py`). `print()` writes
 `str()` of each argument as UTF-8, with CPython 3.15's `surrogateescape`
 handling of lone surrogates on stdout. Not done yet: slices, `in`, the
-methods (`s.upper()`), iteration, and formatting.
+methods (`s.upper()`), iteration, and formatting. `in` on a str looks
+for a substring.
 
 A list (`src/listobject.c`) is a header with the list's size, the number
 of item slots it has room for (`allocated`) and a pointer to a separate
@@ -161,7 +164,8 @@ pointers in the same block as its header, exactly as many as it has
 items, and keeps its hash once computed (CPython's xxHash-based
 `tuple_hash()`). Displays (`[a, b]`, `(a, b)`), `len()`, indexing from
 both ends, item assignment on a list (`xs[i] = v`, `xs[i] += v`),
-`+`, `*` by an int, `+=` and `*=` (which change a list in place, through
+`+`, `*` by an int, `in` (an item equal to the left operand),
+`del xs[i]`, `+=` and `*=` (which change a list in place, through
 the sequence slots `sq_inplace_concat` and `sq_inplace_repeat`, and make
 a new tuple), comparisons item by item (an item is equal to itself, as in
 CPython), `hash()` of a tuple, `repr()` (a list inside itself shows as
@@ -173,9 +177,36 @@ many slots as it has items: CPython gives a display of three or more
 constants an even number (it compiles it to an empty list extended by a
 constant tuple). CPython also keeps one shared empty tuple and a free list
 of up to 2,000 tuples of each size from 1 to 20; minipy allocates every
-tuple with `malloc()`. Not done yet: slices, `in`, iteration, the other
+tuple with `malloc()`. Not done yet: slices, iteration, the other
 methods, and the cycle collector: a list that contains itself is never
 freed, and `--refs` counts it as left alive.
+
+A dict (`src/dictobject.c`) is a header with its number of items
+(`used`) and a pointer to a keys object, NULL until the first key
+arrives. The keys object holds an index table of a power of two slots,
+each 1, 2, 4 or 8 bytes wide as the table's size needs, followed by an
+array of entries (hash, key, value) in the order they were added, room
+for two thirds of the slots. A key's slot is found from its hash by
+CPython's probing (`i = (5*i + 1 + perturb) & mask`, `perturb` shifted
+right by 5 at each step), and a slot holds the number of the key's entry,
+"empty", or "dummy" for a key deleted. Deleting a key leaves a dummy in
+its slot and clears its entry; a later key may reuse the dummy's slot,
+not the entry. When no entry is left at the end of the array, the table
+is rebuilt for the smallest power of two of at least `used * 3` slots,
+with the live entries copied in order. A display of more than 5 items
+gets a table for its size up front. All of this is CPython 3.15.2's
+`dictobject.c`, for its general table; CPython also has a smaller entry
+for dicts whose keys are all strs, and tables of keys shared between
+the instances of a class, which minipy does not. `d[k]`, `d[k] = v`,
+`d[k] += v`, `del d[k]`, `k in d`, `len()`, `==` and `!=` (the same keys
+with equal values, in any order), `repr()` (a dict inside itself shows as
+`{...}`) and truth work as in CPython, with its `KeyError` and its
+`TypeError` for an unhashable key. Not done yet: the methods
+(`d.get()`, `d.items()`), iteration, `|`, and dict comprehensions.
+
+`del` deletes items: `del xs[i]`, `del d[k]`, and several at once
+(`del a[0], b[1]`); the parser accepts any target, and the evaluator
+refuses `del name` (variables are not in a dict yet) and attributes.
 
 `hash()` works for ints, floats, bools, strs, tuples of hashable items,
 `None` and the types; a list is unhashable, as in CPython. Ints
@@ -194,7 +225,7 @@ do, not toward zero as C's do; `>>` of a negative number rounds down too.
 
 Statements: expression statements, `print(...)` with positional
 arguments, assignment to names and to list items (`a = b = 1`, `xs[0] = 1`),
-augmented assignment to a name or an item, `if`/`elif`/`else`, `while`/`else`, `break`, `continue` and `pass`.
+augmented assignment to a name or an item, `del` of items, `if`/`elif`/`else`, `while`/`else`, `break`, `continue` and `pass`.
 Variables are global; there are no functions yet.
 
 Errors while running stop the program with
@@ -215,6 +246,9 @@ Errors while running stop the program with
   `(1,).append(2)`, `[1] * 2 ** 62`), with CPython's messages, except
   that CPython's traceback adds a "Did you mean" hint to some
   `AttributeError`s;
+- `KeyError` and `TypeError` from dicts (`{}["a"]`, `del {}[1]`,
+  `{[1]: 2}`, `{} < {}`), `TypeError` from `in` (`1 in 5`, `1 in "a"`)
+  and from `del` of a tuple's item, with CPython's messages;
 - `TypeError`, `IndexError` and `OverflowError` from strs (`"a" + 1`,
   `"ab"[2]`, `"a" * 2.5`, `"ab" * 2 ** 62`), `len()` of an int, a
   subscript of an int, and `UnicodeEncodeError` for `print()` of a str
@@ -225,8 +259,9 @@ Errors while running stop the program with
 Refused before running, with an error: `def` and calls other than
 `print()`, `type()`, `len()`, `str()`, `repr()`, `hash()`, `xs.append()`
 and `xs.pop()`, those functions as values (functions are not objects yet;
-`str` and `type` are also types, and are values), `return`, `...`, dict
-and set displays, other attributes, slices, `@`, `in`, assignment to
+`str` and `type` are also types, and are values), `return`, `...`, set
+displays, other attributes, slices, `@`, `del` of a name or an
+attribute, assignment to
 anything but a name or an item, or to one of those functions' names, int
 literals of more than 4,300 digits (with CPython's message), and `break`, `continue` or `return` outside a loop or
 function, with CPython's messages for those three.
@@ -266,17 +301,25 @@ or changes a list or tuple, or assigns a name: each list or tuple a
 variable names, with its header fields and its item slots (a list's spare
 slots drawn empty), and a caption saying what `list_resize()` did.
 
+`--trace-dict` writes one JSON frame per top-level statement that makes,
+reads or changes a dict, or assigns a name: each dict a variable names,
+with its header, its keys object's header, the index table slot by slot
+and the entries, and a caption saying which slots each search looked at
+and what they held, which slot a new key took, and when and why the
+table was rebuilt.
+
 ## What the parser accepts
 
 Statements: expressions, assignments (`a = b = 1`, with names,
 attributes, subscripts, tuples and lists as targets), augmented
 assignments (`n += 1`), `pass`, `break`, `continue`, `return`, `if` with
 `elif` and `else`, `while` with `else`, and `def` with positional
-parameters and default values. A chain of `elif` clauses may have at most
+parameters and default values, and `del` with one or more targets
+(names, attributes, subscripts, and tuples and lists of them). A chain of `elif` clauses may have at most
 1,000 of them; CPython has no fixed limit. Several simple statements may share a line
 with `;`, and a block may be on the header's line (`if x: y = 1`). It
 rejects, with "... not supported": `for`, `with`, `try`, `class`, `async`,
-`del`, `global`, `nonlocal`, `import`, `raise`, `assert`, decorators,
+`global`, `nonlocal`, `import`, `raise`, `assert`, decorators,
 annotations, and `*`, `**` and `/` in parameters.
 
 Expressions:
@@ -322,8 +365,8 @@ the expected `--trace-decide` output, `NAME.eval.json` the expected
 `--trace-eval` output, `NAME.heap.json` the expected `--trace-heap`
 output, `NAME.ops.json` the expected `--trace-ops` output, `NAME.int.json`
 the expected `--trace-int` output, `NAME.str.json` the expected
-`--trace-str` output and `NAME.list.json` the expected `--trace-list`
-output. The expected
+`--trace-str` output, `NAME.list.json` the expected `--trace-list`
+output and `NAME.dict.json` the expected `--trace-dict` output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -364,7 +407,14 @@ assignment, and replacing the list) and checks the list's contents after
 each against CPython's, and its size and room, from `--trace-list`,
 against CPython's `len()` and the slots `sys.getsizeof()` shows; then
 `==`, `!=` and the orderings between random nested lists and tuples, and
-`hash()` of the tuples.
+`hash()` of the tuples. `make fuzz-dict` runs three programs of random
+dict operations (new and existing keys set, keys deleted, read and tested
+with `in`, the dict replaced by a display) for each of three seeds, one
+with non-str keys chosen to collide, one with str keys, one with both,
+and checks the dict after each operation against CPython's; for the
+first two it also checks the index table slot by slot, the table's size,
+`usable` and the number of entries, read from CPython's memory with
+`ctypes` (the docstring says how).
 
 `make check` builds with AddressSanitizer and UBSan, with UBSan set to stop
 the program at the first undefined behaviour, and runs the tests again.
