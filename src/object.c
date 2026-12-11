@@ -192,8 +192,27 @@ void object_dealloc(Object *o)
     o->type->dealloc(o);
 }
 
+/* When a repr is cut short to fit, the cut can fall inside a character's
+   UTF-8 bytes: drop that character's leading bytes, so that what is left
+   is valid UTF-8 (the tracers write it into JSON). */
+static void trim_partial_utf8(char *buf, size_t size, int n)
+{
+    if (n < 0 || size == 0 || (size_t)n < size)
+        return;                 /* nothing was cut */
+    size_t len = strlen(buf), start = len;
+    while (start > 0 && ((unsigned char)buf[start - 1] & 0xC0) == 0x80)
+        start--;                /* back over continuation bytes */
+    if (start == 0)
+        return;
+    unsigned char lead = (unsigned char)buf[start - 1];
+    size_t need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    if (len - (start - 1) < need)
+        buf[start - 1] = '\0';
+}
+
 int object_repr(Object *o, char *buf, size_t size)
 {
+    int n;
     if (o->type->repr_alloc) {
         char *text = o->type->repr_alloc(o);
         if (!text) {
@@ -201,11 +220,13 @@ int object_repr(Object *o, char *buf, size_t size)
                 buf[0] = '\0';
             return -1;
         }
-        int n = snprintf(buf, size, "%s", text);
+        n = snprintf(buf, size, "%s", text);
         free(text);
-        return n;
+    } else {
+        n = o->type->repr(o, buf, size);
     }
-    return o->type->repr(o, buf, size);
+    trim_partial_utf8(buf, size, n);
+    return n;
 }
 
 /* The repr slot is like snprintf(): ask for the length, then write. A

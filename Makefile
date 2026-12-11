@@ -68,6 +68,11 @@ fuzz-list: minipy
 fuzz-dict: minipy
 	for seed in 1 2 3; do python3 tests/fuzz-dict.py ./minipy $$seed 400 || exit 1; done
 
+# Every program through every evaluator trace mode under AddressSanitizer:
+# no crash, and JSON that parses.
+sweep: minipy-asan
+	sh tests/sweep-traces.sh ./minipy-asan
+
 # Rewrite the expected parser outputs (tests/parse), program outputs
 # (tests/run) and traces (tests/traces) from the current build. Review the diff.
 expected: minipy
@@ -77,4 +82,4 @@ clean:
 	rm -f minipy minipy-asan
 	rm -rf minipy.dSYM minipy-asan.dSYM
 
-.PHONY: test check compare compare-ast compare-run fuzz fuzz-ast fuzz-eval fuzz-int fuzz-float fuzz-str fuzz-list fuzz-dict expected clean
+.PHONY: test check compare compare-ast compare-run fuzz fuzz-ast fuzz-eval fuzz-int fuzz-float fuzz-str fuzz-list fuzz-dict sweep expected clean

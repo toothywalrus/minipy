@@ -587,6 +587,7 @@ typedef struct {
     int64_t hash;
     int64_t slots[DICT_PROBES], held[DICT_PROBES];
     int nprobes;                /* may exceed DICT_PROBES */
+    int64_t last_held;          /* what the last slot looked at held */
     int64_t found, slot;
     int old_log2, log2_size;
     int64_t used;

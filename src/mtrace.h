@@ -19,7 +19,8 @@
 #define MTRACE_KEYTEXT 24       /* a key's repr, cut short, for the captions */
 
 typedef struct {
-    DictStep step;
+    DictStep step;              /* step.dict is NULL once the dict is freed */
+    int log2;                   /* the dict's table size at the time, 0: none */
     char key[MTRACE_KEYTEXT];   /* repr of the key at the time */
     char entry_keys[DICT_PROBES][MTRACE_KEYTEXT];  /* the key in each probed entry */
 } MEvent;

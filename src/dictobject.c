@@ -126,6 +126,7 @@ static void probe(DictStep *st, size_t slot, int64_t held)
         st->slots[st->nprobes] = (int64_t)slot;
         st->held[st->nprobes] = held;
     }
+    st->last_held = held;
     st->nprobes++;
 }
 

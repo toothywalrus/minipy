@@ -30,6 +30,7 @@ make fuzz-float # random doubles: minipy's float repr against CPython's
 make fuzz-str   # random strs of every kind through both
 make fuzz-list  # random list operations: contents and room, against CPython's
 make fuzz-dict  # random dict operations: contents and index table, against CPython's
+make sweep      # every program through every evaluator trace mode, under ASan
 make expected   # rewrite tests/parse, tests/run and tests/traces; review the diff
 ```
 
@@ -415,6 +416,13 @@ and checks the dict after each operation against CPython's; for the
 first two it also checks the index table slot by slot, the table's size,
 `usable` and the number of entries, read from CPython's memory with
 `ctypes` (the docstring says how).
+
+`make sweep` runs every program in `tests/run` and `examples` through
+each of the evaluator's trace modes (`--trace-eval` to `--trace-dict`)
+with the AddressSanitizer build, and fails on a crash or on output that
+is not valid JSON. A trace writes bytes that are not UTF-8, such as
+those `print()` writes for a str with lone surrogates, as `\udcXX`
+escapes.
 
 `make check` builds with AddressSanitizer and UBSan, with UBSan set to stop
 the program at the first undefined behaviour, and runs the tests again.

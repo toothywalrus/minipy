@@ -47,12 +47,40 @@ void trace_end(Trace *tr)
 
 /* ---------------------------------------------------------------- JSON */
 
+/* How many bytes of well-formed UTF-8 start at s (at most len), or 0. */
+static int utf8_char_len(const unsigned char *s, int len)
+{
+    int n = s[0] < 0x80 ? 1 : s[0] >= 0xC2 && s[0] <= 0xDF ? 2
+          : s[0] >= 0xE0 && s[0] <= 0xEF ? 3 : s[0] >= 0xF0 && s[0] <= 0xF4 ? 4 : 0;
+    if (n == 0 || n > len)
+        return 0;
+    for (int i = 1; i < n; i++)
+        if ((s[i] & 0xC0) != 0x80)
+            return 0;
+    if ((s[0] == 0xE0 && s[1] < 0xA0) || (s[0] == 0xED && s[1] >= 0xA0) ||   /* overlong, */
+        (s[0] == 0xF0 && s[1] < 0x90) || (s[0] == 0xF4 && s[1] >= 0x90))     /* surrogate, */
+        return 0;                                                            /* too large */
+    return n;
+}
+
+/* A JSON string. Text that is not UTF-8, such as the bytes print() writes
+   for a str with lone surrogates, is written a byte at a time as \udcXX,
+   the escape Python's "surrogateescape" decoding gives those bytes, so
+   that the file stays valid. */
 void json_str(FILE *out, const char *s, int len)
 {
     fputc('"', out);
     for (int i = 0; i < len; i++) {
         unsigned char c = (unsigned char)s[i];
-        if (c == '"' || c == '\\')
+        if (c >= 0x80) {
+            int n = utf8_char_len((const unsigned char *)s + i, len - i);
+            if (n == 0) {
+                fprintf(out, "\\udc%02x", c);
+            } else {
+                fwrite(s + i, 1, (size_t)n, out);
+                i += n - 1;
+            }
+        } else if (c == '"' || c == '\\')
             fprintf(out, "\\%c", c);
         else if (c == '\n')
             fputs("\\n", out);

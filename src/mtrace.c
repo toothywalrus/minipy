@@ -43,6 +43,10 @@ static void on_dict(const DictStep *s)
     }
     MEvent *e = &tr->events[tr->nevents++];
     e->step = *s;
+    /* What the captions need from the dict is read now: it may be freed
+       before the statement ends. */
+    const DictKeys *keys = ((const DictObject *)s->dict)->keys;
+    e->log2 = keys ? keys->log2_size : 0;
     e->key[0] = '\0';
     if (s->key)
         short_repr(s->key, e->key, sizeof e->key, 12);
@@ -68,6 +72,9 @@ static void on_object(Object *o, bool made)
     MTrace *tr = tracing;
     if (made)
         return;
+    for (int i = 0; i < tr->nevents; i++)      /* its steps stay in the caption */
+        if (tr->events[i].step.dict == o)
+            tr->events[i].step.dict = NULL;
     for (int i = 0; i < tr->nseen; i++)
         if (tr->seen[i].o == o) {
             forget(&tr->seen[i]);
@@ -162,14 +169,10 @@ static size_t probes_text(char *buf, size_t size, size_t n, const MEvent *e, int
             SAY(".");
     }
     if (s->nprobes > DICT_PROBES)
-        SAY(" And %d more slots.", s->nprobes - DICT_PROBES);
+        SAY(" And %d more slots, the last of them %s.", s->nprobes - DICT_PROBES,
+            search && s->found >= 0 ? "the key" : s->last_held == DKIX_DUMMY ? "a dummy"
+                                                                             : "empty");
     return n;
-}
-
-static int log2_of(const Object *d)
-{
-    const DictKeys *k = ((const DictObject *)d)->keys;
-    return k ? k->log2_size : 0;
 }
 
 /* What the statement's dict steps did, in words, appended to buf. */
@@ -192,14 +195,7 @@ static void describe(MTrace *tr, char *buf, size_t size)
                     "arrives.");
             break;
         case DICT_LOOKUP: {
-            /* The table a search used is the one after any resize that
-               came after it; its size is in the next resize step, if any. */
-            int log2 = log2_of(s->dict);
-            for (int j = i + 1; j < tr->nevents; j++)
-                if (tr->events[j].step.kind == DICT_RESIZE && tr->events[j].step.dict == s->dict) {
-                    log2 = tr->events[j].step.old_log2;
-                    break;
-                }
+            int log2 = e->log2;
             if (s->nprobes == 0) {
                 SAY("The dict has no table, so %s is not in it.", e->key);
                 break;
@@ -232,14 +228,14 @@ static void describe(MTrace *tr, char *buf, size_t size)
                     look = p;
             }
             if (resized || !look) {
-                n = probes_text(buf, size, n, e, log2_of(s->dict), false);
+                n = probes_text(buf, size, n, e, e->log2, false);
                 SAY(" ");
             } else if (look->slot == s->slot) {
                 SAY("That is the first slot on the path with no entry in it, so ");
             } else {
                 SAY("find_empty_slot() follows the same path, and stops at the first slot "
                     "with no entry in it: slot %" PRId64 ", %s. So ", s->slot,
-                    s->held[s->nprobes - 1] == DKIX_DUMMY ? "a dummy" : "empty");
+                    s->last_held == DKIX_DUMMY ? "a dummy" : "empty");
             }
             SAY("%s becomes entry %" PRId64 ", and slot %" PRId64 " gets %" PRId64 ".",
                 e->key, s->found, s->slot, s->found);
@@ -292,7 +288,7 @@ static bool probed(MTrace *tr, const Object *d, int64_t slot)
 {
     for (int i = 0; i < tr->nevents; i++) {
         const DictStep *s = &tr->events[i].step;
-        if (s->dict != d || s->kind == DICT_MADE || s->kind == DICT_RESIZE)
+        if (!s->dict || s->dict != d || s->kind == DICT_MADE || s->kind == DICT_RESIZE)
             continue;
         bool after_resize = false;      /* a search in a table since replaced */
         for (int j = i + 1; j < tr->nevents; j++)
