@@ -1,0 +1,452 @@
+---
+title: "A cycle collector"
+description: "A collector that finds the rings of lists, tuples and dicts that only refer to each other, without knowing where the program's references start: it copies each container's count, subtracts the references the containers hold to each other, and whatever has something left is reachable. minipy's version of CPython's update_refs, subtract_refs, move_unreachable and delete_garbage, step by step, with gc.collect() checked against CPython's."
+date: 2026-12-10
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-16
+---
+
+Lesson 15 left minipy with cycles it could not free: lists, tuples and
+dicts that refer to each other in a ring, each with a count of at least
+1, and none reachable from the program. Its trace found them by walking
+from the variables, and the lesson ended on why CPython cannot do that:
+it has no list of where a program's references start. Some are in
+variables, but many are in C: in the interpreter's own functions, in
+extension modules, in a function that is halfway through using an
+object.
+
+This lesson builds the collector CPython uses instead, for minipy. It
+never looks for the starting points. It looks at the containers alone,
+and works out from their counts which of them something outside the
+containers refers to. Those are reachable, and so is everything they
+lead to; the rest is garbage. We give minipy's containers the header
+and the two type slots the collector needs, write its four passes after
+CPython's `Python/gc.c`, step through a collection, and check what
+`gc.collect()` returns against CPython on the same programs.
+
+The code is [minipy at tag `lesson-16`](https://github.com/toothywalrus/minipy/tree/lesson-16).
+The collector is `src/gc.c` and `src/gc.h`; `--trace-collect` draws its
+steps. Every terminal output below was recorded from a run of the
+command shown with it, and every program the commands run is shown in
+full.
+
+## The idea
+
+Take every container and set aside a second count, `gc_refs`, equal to
+its reference count. Then go through the containers again, and for each
+reference a container holds to another container, take 1 off the second
+one's `gc_refs`. When that is done, a container's `gc_refs` is the number
+of references to it that do not come from a container: from a C
+variable, from the evaluator in the middle of an expression, from
+anything the collector cannot see. A container with `gc_refs` above 0
+is certainly in use, since something outside refers to it.
+
+A container with `gc_refs` of 0 is referred to only by other containers.
+That does not make it garbage: the containers that refer to it may be
+in use themselves. So the last step starts from the containers with
+something left, and marks everything they reach as reachable too. What
+is never marked is a group of containers that only refer to each other,
+with nothing from outside: garbage.
+
+The point is that no step needs to know where the outside references
+are. It only needs to know, for each container, how many references it
+has (its count) and which containers it refers to (its items).
+
+## The header and the two slots
+
+The collector works on containers only. An int, a float or a str refers
+to nothing, so it can never close a ring, and it is freed by its count
+once the containers that hold it are freed. In minipy the containers are
+lists, tuples and dicts, and each now carries a `GCHead`, from
+@@link minipy src/gc.h "typedef struct GCHead" "} GCHead;"~+3@@:
+
+```c
+@@code minipy src/gc.h "typedef struct GCHead" "} GCHead;"~+3@@```
+
+The head sits in front of the object, as in CPython: `gc_alloc()`
+returns a pointer past it, so the rest of minipy sees an ordinary
+`Object *`, and `AS_GC()` steps back. `next` and `prev` link the
+container into a circular list headed by `gc_tracked`; a container in
+it is *tracked*. `gc_refs` is the second count, and the two flags are
+for the passes below.
+
+CPython's `PyGC_Head` is smaller. It has two fields,
+@@link cpy Include/internal/pycore_interp_structs.h "GC information is stored BEFORE" "} PyGC_Head;"@@,
+`_gc_next` and `_gc_prev`, and during a collection it reuses `_gc_prev`
+to hold `gc_refs`, shifted left by two bits, with two flags in the
+lowest two bits, which the alignment of the pointers leaves free
+(@@link cpy Include/internal/pycore_gc.h "/* Bit flags for _gc_prev */" "#define _PyGC_PREV_MASK "@@).
+The list has no back links while that is going on, and
+`move_unreachable()` puts them back as it goes. `sys.getsizeof()` counts the head,
+so its size can be read from Python, and minipy's from a three-line C
+program, `tools/lesson16/gcsize.c`:
+
+```text
+@@rec size.txt@@```
+
+Sixteen bytes in CPython, none for an int, and 32 in minipy, twice its
+object header: the price of plainer code in the passes.
+
+Lists and dicts are tracked from the moment they are made, as in
+CPython (since 3.14, which dropped the untracking of dicts that hold no
+containers). A
+tuple is different. It is made from items that already exist and never
+changes, so a tuple whose items are all ints and strs can never be in a
+cycle, and `tuple_done()` does not track it, in
+@@link minipy src/tupleobject.c "A tuple is tracked only if" "    return &t->base;"~+1@@:
+
+```c
+@@code minipy src/tupleobject.c "A tuple is tracked only if" "    return &t->base;"~+1@@```
+
+CPython makes the same choice with `maybe_tracked()`
+(@@link cpy Objects/tupleobject.c "maybe_tracked(PyObject *ob)"~-1 +4@@),
+which checks whether an item's type is one the collector handles. Python
+shows the result:
+
+```python
+@@file cpy/tracked.py@@```
+
+```text
+@@rec tracked.txt@@```
+
+A tuple of an int and a str is not tracked; one holding a list is; and
+`t`, which holds a tuple, is tracked at first, since a tuple is a
+container type, then untracked by the collection. That is CPython's
+`untrack_tuples()`, which minipy does not have.
+
+The two slots are the collector's way into an object. `traverse` calls
+a function on each object the container refers to; `clear` drops all of
+those references. A list's are short:
+
+```c
+@@code minipy src/listobject.c "static int list_traverse" "static int list_gc_clear"~+4@@```
+
+The dict's `traverse` visits each key and each value, and its `clear`
+empties the dict before giving back the references, since giving one
+back may free an object that looks at the dict. The tuple has a
+`traverse` but no `clear`. A tuple cannot change, and from Python a ring
+through a tuple always has a list or a dict in it too, whose `clear` is
+enough to break it. Each container's dealloc now calls `gc_untrack()`
+before it gives back any reference, so that a freed container is never
+left in the list.
+
+## The four passes
+
+The collector is @@link minipy src/gc.c "int64_t gc_collect(void)" +16@@:
+
+```c
+@@code minipy src/gc.c "int64_t gc_collect(void)" +16@@```
+
+The calls to `hook()` are for the trace and do nothing otherwise. The
+first two passes compute `gc_refs`:
+
+```c
+@@code minipy src/gc.c "static void update_refs" "static void subtract_refs"~+7@@```
+
+`update_refs()` copies each count and sets `collecting`, which marks the
+containers in this collection. `subtract_refs()` traverses each one with
+`visit_decref()`, which takes 1 off the `gc_refs` of each object it is
+given, if that object is a container in the collection. An untracked
+tuple is left alone: its count is never copied, and the references to it
+are not the collector's business. CPython's
+@@link cpy Python/gc.c "update_refs(PyGC_Head *containers)"~-1 "    return candidates;"~+1@@
+and
+@@link cpy Python/gc.c "subtract_refs(PyGC_Head *containers)"~-1 +12@@
+are the same two loops, with a check that no count it copies is 0: a
+container with a count of 0 should have been freed already.
+
+The third pass decides:
+
+```c
+@@code minipy src/gc.c "/* o is referred to by a container" "        g = next;"~+2@@```
+
+`move_unreachable()` walks the tracked list once, in order. A container
+with `gc_refs` above 0 is reachable, and it is traversed with
+`visit_reachable()`, which marks what it refers to. A container with
+`gc_refs` 0 is moved to the unreachable list, but only for now: a
+container further on in the list may turn out to be reachable and refer
+to it. When that happens, `visit_reachable()` moves it back, to the end
+of the tracked list, where the scan will come to it again and traverse
+it in turn. A container the scan has not reached yet only needs its
+`gc_refs` set to 1, and one the scan has already passed has had its
+`collecting` flag cleared and is left alone; that is what stops the
+scan going round a cycle forever. When the scan reaches the end of the
+tracked list, whatever is still in the unreachable list is garbage.
+
+CPython's
+@@link cpy Python/gc.c "move_unreachable(PyGC_Head *young, PyGC_Head *unreachable)"~-1 "young->_gc_prev must be last"~+4@@
+does the same with its packed fields: the unreachable flag is a bit in
+`_gc_next`, and the list functions cannot be used while it is set, so it
+unlinks and relinks by hand. Its argument is called `young`, after the
+generation being collected. minipy has no generations and collects every
+tracked container each time; lesson 17 is about why CPython does not.
+
+## A collection, step by step
+
+`examples/collect.py` makes two things for the collector to look at: a
+list that only another list refers to, made before it, and a pair of
+lists in a ring that nothing else refers to.
+
+```python
+@@file examples/collect.py@@```
+
+```text
+@@rec collect.txt@@```
+
+Both print 2. Here is minipy's collection, one frame per step; the boxes
+in the lower row are in the unreachable list.
+
+{{< steps src="trace.json" widget="pyc-heap" alt="minipy's cycle collector on examples/collect.py: five tracked containers with their counts and gc_refs; subtract_refs taking every list's gc_refs to 0 and leaving the variables' dict at 1; move_unreachable moving list #2 to the unreachable row and back, and lists #5 and #6 there for good; delete_garbage clearing list #5, which frees both; and the final collection with nothing to do." >}}
+`./minipy --trace-collect examples/collect.py`: a frame for each step
+of each collection, from `gc.collect()` and from the one at the end of
+the program. A box stays in its place from frame to frame; the caption
+says when the order of the list changes.
+{{< /steps >}}
+
+The variables are entries in a dict, which is a container too. Its one
+reference is the evaluator's, from C, so after `subtract_refs()` it is
+the only container with `gc_refs` left, and the whole collection starts
+from it. The collector never learns that this dict holds the variables;
+it only sees a reference it cannot account for.
+
+The scan finds the dict reachable, and its traverse sets list #3's
+`gc_refs` to 1. List #2 comes next, with `gc_refs` 0, and goes to the
+unreachable list. Then list #3, marked by the dict, is traversed, and
+finds list #2 in the unreachable list: list #2 goes back, to the end of
+the tracked list. Lists #5 and #6 go to the unreachable list, and no
+reachable container ever refers to them. The scan then comes to list #2
+a second time, at its new place at the end, and stops.
+
+The moving back is not an accident of this example. It happens whenever
+a container is made before the container that keeps it alive, which is
+common: `[[1]]` makes the inner list first. CPython's comment in
+@@link cpy Python/gc.c "Suppose we create objects A, B, C"~-2 "worth complicating the code"~+1@@
+works through the case of three objects, A, B and C, made in that order,
+where C refers to B and B to A, and only C is reachable from outside.
+`tests/cycles/collect-order.py` is that case, with the variables' dict
+referring to C. Its two moves back:
+
+```text
+@@rec order.txt@@```
+
+Lists #2 and #3 each go to the unreachable list and come back. The point
+of CPython's comment is the order they come back in: the tracked list
+ends with list #4, list #3, list #2, the reverse of the order they were
+made. In that order, the comment argues, every later scan marks each one
+before it gets to it, and none of them moves again; moving the reachable
+objects out instead would move all of them at every collection.
+
+## Clearing the garbage
+
+The last pass, `delete_garbage()`, frees what is left in the unreachable
+list. It does not free anything itself:
+
+```c
+@@code minipy src/gc.c "/* Each unreachable container in turn" "        hook(GC_KEPT, o, collectable, 0);"~+3@@```
+
+It calls each container's `clear` slot, which drops the container's
+references. That breaks the ring, and then the counts do what they
+always do: in the figure, clearing list #5 gives back its reference to
+list #6, whose count reaches 0, so list #6 is freed, and freeing it
+gives back its reference to list #5. List #5 survives that only because
+`delete_garbage()` holds a reference of its own around the call to
+`clear()`; without it, list #5 would be freed in the middle of its own
+`clear()`. When the collector lets go of that reference, list #5 is
+freed too. Each dealloc takes its container off the unreachable list,
+so the loop ends when the list is empty.
+
+A container that survives its own turn goes back to the tracked list.
+`tests/cycles/collect-kept.py` makes one of each kind, an empty list and
+a tuple, inside a ring held together by a third list:
+
+```python
+@@file tests/cycles/collect-kept.py@@```
+
+```text
+@@rec kept.txt@@```
+
+Clearing the empty list drops nothing, and the tuple has no `clear`, so
+both survive their turn and go back. Clearing list #3, the one that
+holds itself and the tuple, then frees everything, including the two
+that had gone back. CPython's
+@@link cpy Python/gc.c "delete_garbage(PyThreadState *tstate" "/* object is still alive, move it, it may die later */"~+5@@
+has the same loop and the same move back, with the reference held
+around `tp_clear` and its `DEBUG_SAVEALL` branch from lesson 15, which
+keeps each object in `gc.garbage` instead of clearing it.
+
+CPython does more between finding the garbage and clearing it, because
+its objects can run code as they die: weak references and their
+callbacks, `__del__` and other finalizers, and a second check for
+objects a finalizer made reachable again (`InternalDocs/garbage_collector.md`
+lists the steps). minipy's objects run no code as they die.
+
+## gc.collect() and the end of a program
+
+minipy gets the smallest `gc` module that will do: `import gc` is now a
+statement the parser accepts, with the tree CPython 3.15 gives it,
+
+```text
+@@rec ast.txt@@```
+
+(`is_lazy` is new in 3.15, for `lazy import`), and `gc.collect()` is the
+one thing a program can do with the name. There are no module objects
+yet, so the evaluator recognizes the call by its shape, as it does a
+list's `append()`, and anything else is an error:
+
+```text
+@@rec errors.txt@@```
+
+The last one is the error CPython gives too, without its hint to import
+`gc`. `make compare-run` runs all the collector's test programs through
+CPython as well, and `gc.collect()` returns the same counts:
+
+```text
+@@rec collects.txt@@```
+
+`collect.py` runs the three cycles from lesson 15's tests and finds 1, 2
+and 3 containers, then 0 when nothing is left. `collect-ints.py` puts a
+tuple of ints into a ring and gets 1, not 2, in both: the tuple is not
+tracked, so the collector does not count it, and it is freed with the
+list. The other collector tests, also checked against CPython, are in
+`tests/cycles/`.
+
+minipy also collects once at the end of every program, after letting go
+of the variables, as CPython collects while it shuts down
+(@@link cpy Python/pylifecycle.c "    // Collect garbage" +1@@).
+The cycle programs from lesson 15 now end with nothing alive:
+
+```text
+@@rec refs.txt@@```
+
+At lesson 15 the same four runs left 3, 3, 6 and 1,000 objects alive.
+
+Does the last collection hide a missing `decref()`, the kind of bug
+lesson 14 was about? It should not: an extra reference is a reference
+from outside the containers, so the container keeps `gc_refs` above 0
+and counts as reachable. `tools/lesson16/ex/leakgc.c` checks, with two
+lists in a ring and one reference too many:
+
+```c
+@@file ex/leakgc.c@@```
+
+```text
+@@rec leak.txt@@```
+
+The collector finds nothing, and the debug build from lesson 14 still
+lists both lists.
+
+## How it was tested
+
+```text
+@@rec tests.txt@@```
+
+The tests went from 304 to 320: the new cycle programs, the expected
+`--trace-collect` output for `examples/collect.py`, three programs that
+must fail with minipy's errors, and three parser inputs for `import`.
+Every cycle program's `--refs` report must now say that no object is
+left. `make compare-run` runs 116 programs, 104 with the same output as
+CPython and 12 that differ on purpose (the three new ones because
+minipy has no modules). `make check` runs everything again under
+AddressSanitizer and with the debug build, whose total of references
+must come back to 0 for every program in `tests/run`, collection
+included. `make sweep` runs each program through every trace mode,
+`--trace-collect` included, under AddressSanitizer;
+`tests/cycles/loop.py` is left out of the sweep, since its
+`--trace-collect` output is about 290 MB. The fuzzers of the earlier
+lessons were not run again for this tag, except `make fuzz-ast`, since
+the parser changed; it reported no difference.
+
+## Where minipy differs
+
+- **No automatic collection.** CPython starts a collection on its own
+  when enough containers have been made since the last one, and only
+  looks at the youngest of them most of the time. Thresholds and
+  generations are lesson 17. minipy collects only at `gc.collect()` and
+  at the end.
+- **One list.** minipy tracks every container in a single list and
+  collects all of it each time.
+- **A bigger head, plainer code.** minipy's `GCHead` keeps `gc_refs`
+  and the flags in fields of their own; CPython packs them into its two
+  list pointers.
+- **No `untrack_tuples()`**, so a tuple tracked when it was made stays
+  tracked.
+- **Nothing runs as an object dies.** No finalizers, no weak references,
+  no resurrection, so `delete_garbage()` is the whole of the clean-up.
+
+## Try it yourself
+
+1. Predict what this program prints:
+
+   ```python
+@@file ex/ex1.py 3@@   ```
+
+   {{< answer >}}
+   The list `x` and the tuple `y` form a ring, and `z` holds `x`. The
+   first `gc.collect()` finds the ring reachable through `z`, the dict
+   of variables and then `z`, and returns 0. Deleting `z` frees `z` by
+   its count, and leaves the ring with nothing from outside, so the
+   second finds two containers. CPython agrees:
+
+   ```text
+@@rec ex1.txt 3@@   ```
+   {{< /answer >}}
+
+2. Add one line to `examples/collect.py` so that `gc.collect()` returns
+   0, without removing any `del`. Does `--refs` then report anything
+   left alive?
+
+   {{< answer >}}
+   Keep a reference to the ring from a variable before the names go,
+   for instance `keep = [x]`:
+
+   ```python
+@@file ex/ex2.py 3@@   ```
+
+   ```text
+@@rec ex2.txt 3@@   ```
+
+   Nothing is left: when the program ends, `keep` goes with the other
+   variables, the ring is unreachable again, and the collection at the
+   end frees it.
+   {{< /answer >}}
+
+3. In the run of `collect-kept.py` above, why does the tuple go back
+   to the tracked list, though it is garbage, and what frees it?
+
+   {{< answer >}}
+   `delete_garbage()` takes the unreachable containers in list order, and
+   the tuple comes before list #3. It has no `clear` slot, so its turn
+   changes nothing, and it is still alive at the end of it, held by list
+   #3. Clearing list #3 then gives back its reference to the tuple, and
+   the tuple's count reaches 0; its dealloc takes it off the tracked
+   list, gives back its reference to list #1, and list #1 is freed too.
+   The caption of frame 16 lists all three.
+   {{< /answer >}}
+
+## Sources
+
+minipy, tag [`lesson-16`](https://github.com/toothywalrus/minipy/tree/lesson-16):
+`src/gc.h`, `src/gc.c` (the collector), `src/listobject.c`,
+`src/tupleobject.c`, `src/dictobject.c` (the slots, tracking and
+untracking), `src/eval.c` (`import gc`, `gc.collect()`), `src/main.c`
+(the collection at the end), `src/ctrace.c` (`--trace-collect`),
+`tests/cycles/`. Built with `cc` (Apple clang 21.0.0) on macOS; the
+outputs above were recorded with that build and Python 3.15.2
+(`python3`). The scripts are in
+[`tools/lesson16/`](https://github.com/toothywalrus/minipy/tree/main/tools/lesson16),
+and `tools/record_lesson16.sh` records every output on this page.
+
+CPython v3.15.2:
+
+- @@link cpy Include/internal/pycore_interp_structs.h "GC information is stored BEFORE" "} PyGC_Head;"@@ `PyGC_Head`, and @@link cpy Include/internal/pycore_gc.h "/* Bit flags for _gc_prev */" "#define _PyGC_PREV_MASK "@@ the flags in `_gc_prev`
+- @@link cpy Python/gc.c "update_refs(PyGC_Head *containers)"~-1 "    return candidates;"~+1@@ `update_refs`
+- @@link cpy Python/gc.c "visit_decref(PyObject *op, void *parent)"~-1 +17@@ `visit_decref`, and @@link cpy Python/gc.c "subtract_refs(PyGC_Head *containers)"~-1 +12@@ `subtract_refs`
+- @@link cpy Python/gc.c "visit_reachable(PyObject *op, void *arg)"~-1 "/* Move the unreachable objects from young to unreachable."~-2@@ `visit_reachable`, and @@link cpy Python/gc.c "move_unreachable(PyGC_Head *young, PyGC_Head *unreachable)"~-1 "young->_gc_prev must be last"~+4@@ `move_unreachable`
+- @@link cpy Python/gc.c "Suppose we create objects A, B, C"~-2 "worth complicating the code"~+1@@ why the unreachable objects are the ones moved
+- @@link cpy Python/gc.c "untrack_tuples(PyGC_Head *head)"~-1 "_PyTuple_MaybeUntrack(op);"~+4@@ `untrack_tuples`
+- @@link cpy Python/gc.c "delete_garbage(PyThreadState *tstate"~-1 "/* object is still alive, move it, it may die later */"~+5@@ `delete_garbage`
+- @@link cpy Objects/tupleobject.c "maybe_tracked(PyObject *ob)"~-1 +4@@ `maybe_tracked`, and @@link cpy Objects/listobject.c "list_traverse(PyObject *self, visitproc visit, void *arg)"~-1 +8@@ `list_traverse`
+- @@link cpy Python/pylifecycle.c "    // Collect garbage" +1@@ the collection at shutdown
+- [InternalDocs/garbage_collector.md](https://github.com/python/cpython/blob/v3.15.2/InternalDocs/garbage_collector.md), the sections "Identifying reference cycles" and "Destroying unreachable objects"

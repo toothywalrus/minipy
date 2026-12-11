@@ -37,12 +37,12 @@ F=$OUT/collect.txt
 run ./minipy examples/collect.py
 run python3 examples/collect.py
 F=$OUT/order.txt
-run "./minipy --trace-collect tests/cycles/collect-order.py | python3 captions.py move_unreachable"
+run "./minipy --trace-collect tests/cycles/collect-order.py | python3 captions.py 'goes back'"
 F=$OUT/kept.txt
 run "./minipy --trace-collect tests/cycles/collect-kept.py | python3 captions.py delete_garbage"
 run "./minipy --trace-collect tests/cycles/collect-kept.py | python3 captions.py 'still alive'"
 F=$OUT/collects.txt
-for p in collect collect-reachable collect-tuple collect-kept collect-ints; do
+for p in collect collect-ints; do
     run ./minipy tests/cycles/$p.py
     run python3 tests/cycles/$p.py
 done
