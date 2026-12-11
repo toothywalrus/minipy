@@ -461,3 +461,18 @@ so the `--refs` counts are the tests' only check for objects never freed.
 
 `make expected` rewrites the expected parser outputs, program outputs and
 traces after a change; review the diff.
+
+## Recording the course's outputs
+
+`tools/record_lessonNN.sh OUTDIR [TAG]` rebuilds minipy at the tag a
+lesson of the course links, in a temporary directory, and runs there every
+command whose output the lesson shows, with the python3 on PATH (CPython
+3.15.2, 64-bit, default build: the CPython scripts read dict internals with
+`ctypes` at that build's offsets). Each writes OUTDIR/NAME.txt, transcripts
+of the commands and their output, and trace.json, the lesson's figure. The
+scripts the commands run, `ex/` and `cpy/`, are in `tools/lessonNN/`, and
+the lessons show them in full. For lessons 12 and 13, which are generated
+from `tools/lessonNN/lesson.tmpl` (code excerpts from the tagged tree and
+CPython's, outputs from the transcripts), setting `CPYTHON` to a CPython
+v3.15.2 checkout also writes OUTDIR/index.md. Recorders exist from
+lesson 11 on.

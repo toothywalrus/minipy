@@ -1,0 +1,408 @@
+---
+title: "Reference counting"
+description: "The rules minipy's C code has followed since objects arrived, stated and set beside CPython 3.15's: new, borrowed and stolen references, giving back last, counts read with sys.getrefcount, immortal objects, and what happens at zero, including the chain of frees a deeply nested list sets off and the way CPython's _Py_Dealloc() keeps it off the C stack."
+date: 2026-12-10
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-13
+---
+
+Every object minipy has made since lesson 6 carries a count of the
+references to it, and every lesson since has added code that raises and
+lowers those counts. The rules that code follows were stated once, for
+`eval()` and `store()`, and otherwise left in the comments above each
+function. This lesson collects them, sets them beside CPython's, and
+then looks hard at the moment a count reaches 0, where minipy turns out
+to have had a bug: a list nested a million deep crashed it.
+
+The code is [minipy at tag `lesson-13`](https://github.com/toothywalrus/minipy/tree/lesson-13).
+The rules are now one comment in `src/object.h`; `object_dealloc()` in
+`src/object.c` puts off frees that would nest too deep; and the heap
+trace says more about who takes over a reference and what a free frees
+in turn. `make test` runs 298 tests, among them the 102 programs in
+`tests/run/`. Every terminal output below was recorded from a run of
+the command shown with it, and the scripts the commands run are shown
+in full, folded.
+
+## The count
+
+minipy's header is a 64-bit count and a type pointer, and `incref()` and
+`decref()`
+([src/object.h#L383-L401](https://github.com/toothywalrus/minipy/blob/lesson-13/src/object.h#L383-L401))
+are as plain as they can be:
+
+```c
+@@minipy src/object.h 383 401@@```
+
+CPython's header is the same two fields, with more packed into the
+first. In the default build on a 64-bit machine the count is 32 bits,
+sharing a 64-bit word with flags
+([Include/object.h#L127-L149](https://github.com/python/cpython/blob/v3.15.2/Include/object.h#L127-L149)):
+
+```c
+@@cpy Include/object.h 127 149@@```
+
+and `Py_DECREF()`, in the same build
+([Include/refcount.h#L417-L429](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L417-L429)),
+is minipy's `decref()` with one test in front:
+
+```c
+@@cpy Include/refcount.h 417 429@@```
+
+An immortal object is one that `Py_INCREF()` and `Py_DECREF()` leave
+alone, so that its count never reaches 0 and it is not freed while the
+interpreter runs: `None` (its count is recorded below), the strs
+interned as names (lesson 12, `_PyUnicode_InternImmortal()`), and other
+objects CPython shares, which a later lesson takes up. Its count is set
+so high that the 32-bit count reads as negative, which
+is the whole test in `_Py_IsImmortal()`
+([Include/refcount.h#L126-L136](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L126-L136)),
+and `Py_INCREF()` leaves alone any count at or above
+`_Py_IMMORTAL_INITIAL_REFCNT`, 3 << 30
+([Include/refcount.h#L47](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L47)).
+minipy's static objects are counted instead, starting at 1 for the
+interpreter's own reference; `--refs` checks that each is back at 1
+when the program ends. Immortality has a lesson of its own later, with
+small ints and interning.
+
+The free-threaded build splits the count in two
+([Include/object.h#L156-L167](https://github.com/python/cpython/blob/v3.15.2/Include/object.h#L156-L167)):
+`ob_ref_local`, which only the thread that owns the object changes, with
+plain loads and stores, and `ob_ref_shared`, which every other thread
+changes with atomic adds. That build was not run for this lesson; the
+description is from the source.
+
+## Three kinds of reference
+
+A count is only right if every piece of code agrees on who owns which
+reference. minipy's rules are now one comment above `incref()`
+([src/object.h#L355-L381](https://github.com/toothywalrus/minipy/blob/lesson-13/src/object.h#L355-L381)):
+
+```c
+@@minipy src/object.h 355 381@@```
+
+The words are CPython's, nearly. Its documentation calls a reference
+you own a strong reference, and a function that returns one returns a
+new reference. `PyList_GetItemRef()` returns a new one, and the older
+`PyList_GetItem()` a borrowed one
+([Doc/c-api/list.rst#L62-L82](https://github.com/python/cpython/blob/v3.15.2/Doc/c-api/list.rst#L62-L82)),
+which stays good only while the list keeps the item. The documentation
+prefers the first, added in 3.13, because in the free-threaded build
+another thread can take the item out of the list while the borrowed
+reference is still in use. A function
+that takes over a reference "steals" it, as `PyList_SetItem()` does
+([Doc/c-api/list.rst#L103-L108](https://github.com/python/cpython/blob/v3.15.2/Doc/c-api/list.rst#L103-L108)).
+A steal is easy to miss when reading a call, and CPython's own table of
+each function's effect on counts, `Doc/data/refcounts.dat`, says in a
+comment that its numbers hide it
+([Doc/data/refcounts.dat#L24-L29](https://github.com/python/cpython/blob/v3.15.2/Doc/data/refcounts.dat#L24-L29)):
+`PyList_SetItem()` is listed as changing no count, though it steals the
+item.
+
+In minipy all three kinds meet in a list display, `display()`
+([src/eval.c#L685-L707](https://github.com/toothywalrus/minipy/blob/lesson-13/src/eval.c#L685-L707)):
+
+```c
+@@minipy src/eval.c 685 707@@```
+
+Each `eval()` returns a new reference, which `display()` owns. On an
+error it gives back the ones it has so far. Otherwise it hands them all
+to `list_from()` or `tuple_from()`, which take them over: `display()`
+must not give them back after that, and does not. The tree itself is
+not made of objects, so nothing in it is counted.
+
+## Watching the counts
+
+`examples/refs.py` makes two lists, one holding the other twice, and
+then lets go of both:
+
+```python
+@@file examples/refs.py@@```
+
+```text
+@@rec example.txt@@```
+
+`./minipy --trace-heap examples/refs.py` draws the variables and the
+objects with their counts after each step, as in lesson 6, and the
+captions say who took over which reference:
+
+{{< steps src="trace.json" widget="pyc-heap" alt="minipy's heap, step by step through examples/refs.py: the static objects, each with a count of 1; int #1 made for 300; list #2 taking over that reference, and a bound to it; each a in [a, a] adding a reference to list #2, up to 3; list #3 taking over the two, and b bound to it; del a bringing list #2 down to 2; and b = None giving back the last reference to list #3, whose free gives back the two references to list #2, which is freed in turn and frees int #1." >}}
+`./minipy --trace-heap examples/refs.py`: a frame before the program
+runs, one for each step that makes, binds or gives back a reference,
+and two as the program ends.
+{{< /steps >}}
+
+The last statement is the one to watch. `b = None` gives back the one
+reference to list #3, so its count reaches 0 and `list_dealloc()` frees
+it. Freeing a list gives back its references to its items, so list #2
+goes from 2 to 0 inside that free, and is freed too, which gives back
+its reference to int #1, freed in turn: three frees, each inside the
+one before.
+
+CPython's counts can be read from Python with `sys.getrefcount()`.
+`cpy/getrefcount.py` makes the same two lists, then one more inside a
+function:
+
+{{< fold "cpy/getrefcount.py" >}}
+```python
+@@file cpy/getrefcount.py@@```
+{{< /fold >}}
+
+```text
+@@rec getrefcount.txt@@```
+
+At module level the count is one more than the references the program
+holds, as the function's documentation warns: the variable's, and the
+one the call holds for its argument. Inside the function the extra one
+is gone. Since 3.14 the interpreter avoids some count changes by
+pushing borrowed references onto its value stack where it can
+([Doc/whatsnew/3.14.rst#L3456-L3462](https://github.com/python/cpython/blob/v3.15.2/Doc/whatsnew/3.14.rst#L3456-L3462)),
+and `dis` shows the instruction that does it for the function's
+variable (`cpy/borrow.py`):
+
+{{< fold "cpy/borrow.py" >}}
+```python
+@@file cpy/borrow.py@@```
+{{< /fold >}}
+
+```text
+@@rec borrow.txt@@```
+
+minipy's `eval()` always returns a new reference, so its counts in the
+figure are the ones CPython's would be without that optimisation. The
+last line is `None`'s count, 3 << 30, the immortal value, unchanged by
+all the references to `None` the program made.
+
+## Giving back last
+
+Replacing a reference is two steps, storing the new one and giving back
+the old, and the order matters. CPython's `Py_SETREF()` exists to get it
+right
+([Include/cpython/object.h#L327-L340](https://github.com/python/cpython/blob/v3.15.2/Include/cpython/object.h#L327-L340)):
+
+```c
+@@cpy Include/cpython/object.h 327 340@@```
+
+Giving back the old reference can free the old object, and freeing can
+run code: in CPython a `__del__` method, a weak reference's callback, or
+the frees of everything the old object held. If the slot still pointed
+at the dying object, that code could find it there. minipy's deallocs
+run no Python code, but they do free what the object held, and minipy
+keeps CPython's order everywhere: `list_ass_subscript()`
+([src/listobject.c#L429-L448](https://github.com/toothywalrus/minipy/blob/lesson-13/src/listobject.c#L429-L448))
+puts the new item in, then gives back the old one,
+
+```c
+@@minipy src/listobject.c 439 446@@```
+
+and a dict replaces a value the same way
+([src/dictobject.c#L307-L311](https://github.com/toothywalrus/minipy/blob/lesson-13/src/dictobject.c#L307-L311)).
+
+## What happens at zero
+
+When `decref()` takes a count to 0 it calls `object_dealloc()`, which
+calls the type's `dealloc` slot. For an int or a str that frees memory
+and is done. For a list it first gives back a reference to each item,
+and any of those can reach 0 and call `object_dealloc()` again, one C
+call deeper. A list nested a million deep, freed, makes a million
+nested calls, and the C stack is not that deep. `tests/run/free-deep.py`
+builds one of each container, a million deep:
+
+```python
+@@file tests/run/free-deep.py@@```
+
+minipy as it was at `lesson-12.1` crashes on it (`old/` is that tag,
+built beside the new one):
+
+```text
+@@rec crash.txt@@```
+
+CPython runs it, as the next recording shows further down. Its frees go
+through `_Py_Dealloc()`
+([Objects/object.c#L3294-L3305](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L3294-L3305)),
+which looks first at how much C stack is left:
+
+```c
+@@cpy Objects/object.c 3294 3305@@```
+
+`_Py_RecursionLimit_GetMargin()`
+([Include/internal/pycore_pystate.h#L347-L358](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_pystate.h#L347-L358))
+measures the distance from the stack pointer to the thread's soft stack
+limit, in units of 2^11 pointers, 16 KiB on a 64-bit release build
+([Include/internal/pycore_pythonrun.h#L48-L62](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_pythonrun.h#L48-L62)).
+With less than two units left, a container whose count reached 0 is not
+freed but added to the thread's `delete_later` list
+(`_PyTrash_thread_deposit_object()`,
+[Objects/object.c#L3179-L3198](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L3179-L3198)),
+chained through its GC header, so that putting it there allocates
+nothing. Only objects of types with a GC header go there, the
+containers, which are the ones that can start a chain.
+After a container's dealloc, if the list is not empty and at least four
+units are left, the list is emptied
+([Objects/object.c#L3348-L3350](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L3348-L3350)):
+
+```c
+@@cpy Objects/object.c 3348 3350@@```
+
+`_PyTrash_thread_destroy_chain()`
+([Objects/object.c#L3203-L3234](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L3203-L3234))
+takes the objects off the list one at a time, last put on first, and
+calls each one's dealloc from where the stack is shallow again; those
+frees can put more objects on the list, and the loop goes on until it
+is empty.
+
+minipy's `object_dealloc()`
+([src/object.c#L189-L231](https://github.com/toothywalrus/minipy/blob/lesson-13/src/object.c#L189-L231))
+does the same with a count of frees in progress instead of a measure of
+the stack:
+
+```c
+@@minipy src/object.c 189 231@@```
+
+`free_depth` counts the frees running one inside the other. The
+thousandth deep is allowed; an object whose count reaches 0 below that
+goes on `later`, a stack in a `realloc()`ed array, and the outermost free,
+the one at depth 1, frees what is there once its own dealloc has
+returned. A free taken off the stack runs at depth 1, so its own chain
+gets the room again. `--refs` now says how many frees were put off:
+
+```text
+@@rec deep.txt@@```
+
+A thousand for the list and a thousand for the tuple: each put-off free
+starts a chain of a thousand frees, itself included, which ends by
+putting off the next. Two thousand for the dict, because the dict at the
+bottom of each chain gives back two references there, its int key's and
+its value's, and both are put off.
+
+## How it was tested
+
+```text
+@@rec tests.txt@@```
+
+Every program in `tests/run/` runs a second time under `--refs`, which
+must report 0 objects alive and every static object back at its
+starting count. `fuzz-eval` and `fuzz-dict` check the same at the end
+of every program they run (`fuzz-eval` counts them: "0 runs with
+objects left alive"). That end-of-run total is the check that catches
+a rule broken anywhere, though not where: finding the broken
+place is the next lesson's subject. `free-deep.py` runs under the
+AddressSanitizer build too (`make check`), and `make compare-run` runs it
+through CPython. `make sweep` leaves it out, by the line `# not swept`
+in it: three million statements make traces too long to read back. The
+heap trace's expected outputs changed only in the captions this lesson
+rewrote.
+
+## Where minipy differs
+
+- **A 64-bit count, nothing packed with it**, and no immortal objects:
+  the static objects are counted, and checked at the end, but never
+  freed.
+- **The depth, not the stack.** minipy puts frees off by how many run
+  one inside the other, a constant 1,000; CPython by how much C stack is
+  left, which depends on the platform and on what the frames above hold.
+- **Any type can be put off**, and the list of them is an array. CPython
+  puts off only containers, which have a GC header to chain them
+  through.
+- **Drained only at the outermost free.** CPython empties its list
+  after any container's dealloc with enough stack left; minipy only when
+  the free at depth 1 returns.
+- **No borrowed stack references.** `eval()` always returns a new
+  reference, where CPython 3.14 and later push borrowed ones for some
+  local variables.
+- **No split count**: minipy has no threads.
+- **No code at zero.** minipy has no `__del__` and no weak references,
+  so a dealloc only gives back references and frees memory.
+- **Cycles are never freed**, in minipy or by counting alone in CPython: a
+  list that contains itself keeps its own count above 0. Later lessons
+  add the cycle collector.
+
+## Try it yourself
+
+Check out `lesson-13` and keep `make test` and `make check` passing.
+
+1. **A tuple of three.** In this program, what is each object's count
+   just before the last line, and what does `c = 0` free?
+
+   ```python
+@@file ex/ex1.py 3@@   ```
+
+   {{< answer >}}
+   ```text
+@@rec ex1.txt 3@@   ```
+
+   The list is held by `a` and three times by the tuple, 4; `del a`
+   takes it to 3. The tuple is held by `b` and twice by the list `c`
+   refers to, 3, and `del b` takes it to 2. `c = 0` frees list #3,
+   which gives back its two references to tuple #2, which is freed and
+   gives back its three references to list #1, freed in turn.
+   {{< /answer >}}
+
+2. **Where the chain breaks.** `ex/ex2-999.py`, `ex/ex2-1000.py` and
+   `ex/ex2-2500.py` nest a list 999, 1,000 and 2,500 deep (inside the
+   innermost `[]`), then let go of it. How many frees does minipy put
+   off for each? The first is
+
+   ```python
+@@file ex/ex2-999.py 3@@   ```
+
+   and the others differ only in the number.
+
+   {{< answer >}}
+   ```text
+@@rec ex2.txt 3@@   ```
+
+   999 levels make 1,000 lists, and the 1,000th is freed at depth 1,000,
+   which is allowed. 1,000 levels make 1,001 lists, and the last one
+   reaches 0 at depth 1,001, so it is put off. With 2,501 lists, the
+   first 1,000 are freed one inside the other and list 1,001 is put off;
+   its free runs at depth 1, so 999 more fit under it before list 2,001
+   is put off, and the last 501 fit under that one. Two.
+   {{< /answer >}}
+
+3. **Who keeps the item.** In `examples/del-name.py`, `x = xs[0]` then
+   `del xs`. Why is 300 still there for `print(x)`?
+
+   ```python
+@@file examples/del-name.py 3@@   ```
+
+   {{< answer >}}
+   ```text
+@@rec ex3.txt 3@@   ```
+
+   `object_getitem()` returns a new reference, so `x` owns one of its
+   own: the count of int #1 goes to 2, one for the list's item and one
+   for the variable. Freeing the list gives back the list's, and the
+   int stays with a count of 1. Had the subscript returned a borrowed
+   reference and the variable kept it, the count would have stayed at
+   1, `del xs` would have freed the int, and `print(x)` would have read
+   freed memory, the kind of bug the next lesson is about.
+   {{< /answer >}}
+
+## Sources
+
+minipy, tag [`lesson-13`](https://github.com/toothywalrus/minipy/tree/lesson-13):
+`src/object.h` (the rules, `incref`, `decref`), `src/object.c`
+(`object_dealloc`), `src/eval.c` (`display`), `src/listobject.c`
+(`list_ass_subscript`, `list_dealloc`), `src/dictobject.c`,
+`src/htrace.c`, `tests/run/free-deep.py`, `examples/refs.py`. Built
+with `cc` (Apple clang 21.0.0) on macOS; the outputs above were
+recorded with that build and Python 3.15.2.
+
+CPython v3.15.2:
+
+- [Include/object.h#L127-L149](https://github.com/python/cpython/blob/v3.15.2/Include/object.h#L127-L149) the header in the default build, and [#L156-L167](https://github.com/python/cpython/blob/v3.15.2/Include/object.h#L156-L167) in the free-threaded build
+- [Include/refcount.h#L23-L50](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L23-L50) immortal counts on 64-bit machines
+- [Include/refcount.h#L126-L136](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L126-L136) `_Py_IsImmortal`
+- [Include/refcount.h#L255-L308](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L255-L308) `Py_INCREF`
+- [Include/refcount.h#L417-L429](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L417-L429) `Py_DECREF`, default build
+- [Include/cpython/object.h#L327-L357](https://github.com/python/cpython/blob/v3.15.2/Include/cpython/object.h#L327-L357) `Py_SETREF`
+- [Objects/object.c#L3287-L3351](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L3287-L3351) `_Py_Dealloc`
+- [Objects/object.c#L3179-L3234](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L3179-L3234) `_PyTrash_thread_deposit_object` and `_PyTrash_thread_destroy_chain`
+- [Include/internal/pycore_pystate.h#L347-L358](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_pystate.h#L347-L358) `_Py_RecursionLimit_GetMargin`
+- [Include/internal/pycore_pythonrun.h#L44-L62](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_pythonrun.h#L44-L62) the stack margin
+- [Doc/c-api/list.rst#L62-L108](https://github.com/python/cpython/blob/v3.15.2/Doc/c-api/list.rst#L62-L108) `PyList_GetItemRef`, `PyList_GetItem`, `PyList_SetItem`
+- [Doc/data/refcounts.dat#L1-L29](https://github.com/python/cpython/blob/v3.15.2/Doc/data/refcounts.dat#L1-L29) the table's format, and its note on steals
+- [Doc/library/sys.rst#L949-L964](https://github.com/python/cpython/blob/v3.15.2/Doc/library/sys.rst#L949-L964) `sys.getrefcount`
+- [Doc/whatsnew/3.14.rst#L3454-L3462](https://github.com/python/cpython/blob/v3.15.2/Doc/whatsnew/3.14.rst#L3454-L3462) borrowed references on the value stack

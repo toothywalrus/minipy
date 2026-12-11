@@ -1,0 +1,463 @@
+---
+title: "The evaluator, on objects"
+description: "The last part of minipy's evaluator that was not made of objects, its table of variables, becomes a dict with str keys, as a module's variables are in CPython: STORE_NAME, LOAD_NAME and DELETE_NAME, each name made once as a str, del of a name, and the table checked slot for slot against CPython's."
+date: 2026-12-10
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-12.1
+---
+
+Since lesson 6 every value minipy computes has been an object: a pointer
+to a header with a reference count and a type, and the evaluator only
+passes such pointers around and asks the types what to do with them.
+One piece of the evaluator stayed outside that world. Its variables were
+a C array of name and value pairs, searched from the start with
+`strcmp()`, and lesson 5 said they would move once minipy had dicts.
+
+CPython has no such array. The variables of a module are a dict, the one
+`globals()` returns, and the bytecode that stores, reads and deletes a
+name at module level is a dict operation on it. This lesson does the
+same in minipy: the variables become a lesson 11 dict whose keys are str
+objects, one for each name the program uses, made before it runs. With
+that, everything the evaluator holds at run time is an object, down to
+the names. What is left outside is the program itself, the tree, which
+CPython also turns into objects (code objects) and minipy will when it
+compiles to bytecode.
+
+The code is [minipy at tag `lesson-12.1`](https://github.com/toothywalrus/minipy/tree/lesson-12.1),
+in `src/eval.c`; it is `lesson-12` with a fix to the heap trace's
+caption for `del`, shown below. It also adds `del` of a name, and a
+trace mode, `--trace-names`, that draws the dict of variables. `make
+test` runs 295 tests, among them the 101 programs in `tests/run/`. Every
+terminal output below was recorded from a run of the command shown with
+it, and the scripts the commands run are shown in full, folded.
+
+## The example
+
+`examples/names.py`:
+
+```python
+@@file examples/names.py@@```
+
+```text
+@@rec example.txt 1 2@@```
+
+## What CPython runs
+
+CPython compiles the example to bytecode first, and `dis` shows it:
+
+```text
+@@rec dis.txt@@```
+
+Every use of a variable at module level is one of three instructions:
+`STORE_NAME` binds it, `LOAD_NAME` reads it and `DELETE_NAME` removes
+it. The number after each is not the name but an index into the code
+object's `co_names`, a tuple holding each name the code uses once:
+`price` is 0 every time it appears, `tax` is 1. `print` is name 5, and
+`LOAD_NAME` finds it the same way as the others. Here is `STORE_NAME`
+([Python/bytecodes.c#L1998-L2016](https://github.com/python/cpython/blob/v3.15.2/Python/bytecodes.c#L1998-L2016)):
+
+```c
+@@cpy Python/bytecodes.c 1998 2016@@```
+
+`LOCALS()` is the frame's local namespace. A script's top level has no
+function around it, so CPython runs it with the module's dict as both
+its globals and its locals
+([Python/pythonrun.c#L536](https://github.com/python/cpython/blob/v3.15.2/Python/pythonrun.c#L536)
+passes `dict, dict`), and the store is a `PyDict_SetItem()` on that
+dict. The dict takes a reference of its own to the value, so the
+instruction then gives back the one the stack held, with
+`PyStackRef_CLOSE()`.
+
+That dict is an ordinary one, open to the program. `cpy/module_dict.py`
+stores a variable, then writes and deletes entries through `globals()`,
+and reads the keys object's `dk_kind` the way lesson 11 read its index
+table:
+
+{{< fold "cpy/module_dict.py" >}}
+```python
+@@file cpy/module_dict.py@@```
+{{< /fold >}}
+
+```text
+@@rec module.txt 1 1@@```
+
+A key written into the dict is a variable (`tax`), and a variable whose
+entry is deleted is gone. `dk_kind` 1 is `DICT_KEYS_UNICODE`
+([Include/internal/pycore_dict.h#L194-L198](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_dict.h#L194-L198)),
+the layout with 16-byte entries for a dict whose keys are all strs,
+which lesson 11 mentioned and minipy does not have. Besides the
+program's own names, the dict holds seven that CPython puts in before
+the first line runs: `__name__`, `__builtins__` and the rest.
+
+## Each name, made once
+
+The keys of that dict are the str objects in `co_names`. CPython interns
+them when it makes the code object: `intern_strings()`
+([Objects/codeobject.c#L181-L197](https://github.com/python/cpython/blob/v3.15.2/Objects/codeobject.c#L181-L197))
+replaces each with the interpreter's single str of that text, made
+immortal, so the same name in any code object is the same object:
+
+```c
+@@cpy Objects/codeobject.c 181 197@@```
+
+`cpy/interned.py` runs a two-line program in a fresh dict and checks
+that the key it stored is the object in `co_names`:
+
+{{< fold "cpy/interned.py" >}}
+```python
+@@file cpy/interned.py@@```
+{{< /fold >}}
+
+```text
+@@rec interned.txt@@```
+
+The identity pays off in the lookup. When a dict's keys are all strs,
+the comparison it makes at each slot,
+`compare_unicode_unicode()`
+([Objects/dictobject.c#L1160-L1173](https://github.com/python/cpython/blob/v3.15.2/Objects/dictobject.c#L1160-L1173)),
+first tests whether the stored key is the very object it was given:
+
+```c
+@@cpy Objects/dictobject.c 1160 1173@@```
+
+A `LOAD_NAME` of `price` passes the same object `STORE_NAME` stored, so
+its search ends at the identity test without reading a character, and
+the hash it starts from is the one cached in the str.
+
+minipy has no code objects, but it has a pass that walks the whole tree
+before the program runs: `eval_check()`, from lesson 5, which rejects
+what minipy cannot run yet. That pass now also gives every name its str.
+`intern_name()`
+([src/eval.c#L151-L174](https://github.com/toothywalrus/minipy/blob/lesson-12.1/src/eval.c#L151-L174))
+keeps one per distinct name and writes its number into the `Name` node,
+so running the program goes from the node to the key with no string
+comparison:
+
+```c
+@@minipy src/eval.c 151 174@@```
+
+`Quiet`, `quiet_begin()` and `quiet_end()` are the subject of a section
+below. minipy's lookup tests identity first too
+([src/dictobject.c#L168](https://github.com/toothywalrus/minipy/blob/lesson-12.1/src/dictobject.c#L168)),
+and a str has kept its hash in a field since lesson 9, so a name's
+lookup costs a hash read and the slots it probes.
+
+## Storing a name
+
+`store()`
+([src/eval.c#L419-L443](https://github.com/toothywalrus/minipy/blob/lesson-12.1/src/eval.c#L419-L443))
+now binds a name with `dict_setitem()`, the minipy counterpart of
+`PyDict_SetItem()`:
+
+```c
+@@minipy src/eval.c 419 443@@```
+
+Lesson 6's `store()` took over the reference its caller handed it and
+kept it in the array. Now the dict keeps its own reference, as
+`PyDict_SetItem()` does, and `store()` gives back the caller's, as
+`STORE_NAME` closes the stack's: the count ends where it did before,
+with one reference held for the variable. `dict_setitem()` gives back
+the reference to the value it replaces, as lesson 11 showed.
+
+Two things in `store()` are for the tracers, not for Python. The step at
+the end tells them which value the name had before, so that the heap
+trace of lesson 6 can say what became of it, and `peek()` is a second,
+untraced search that finds it first; CPython makes only one.
+`globals_begin()` and `globals_end()` switch the dict's and the str's
+trace hooks off around the dict's work, so that `--trace-dict` and
+`--trace-str` show the dicts and strs the program made and not the
+interpreter's own; `--trace-names` switches the dict's back on.
+
+## Reading a name
+
+A `LOAD_NAME` calls `_PyEval_LoadName()`
+([Python/ceval.c#L3673-L3701](https://github.com/python/cpython/blob/v3.15.2/Python/ceval.c#L3673-L3701)),
+which tries three namespaces in turn:
+
+```c
+@@cpy Python/ceval.c 3673 3701@@```
+
+At module level the locals and the globals are the same dict, as
+`cpy/locals.py` shows (it prints `locals() is globals()`):
+
+```text
+@@rec module.txt 2 2@@```
+
+So a name that is not a variable is searched for twice in the module's
+dict, then in the builtins, which are the dict of the `builtins` module.
+That is where `print` is found, and `int`, and every other name a
+program uses without assigning it.
+
+minipy's `Name` case
+([src/eval.c#L776-L790](https://github.com/toothywalrus/minipy/blob/lesson-12.1/src/eval.c#L776-L790))
+searches its one dict, then asks `builtin()`, which knows the types and
+`NotImplemented` by a chain of `strcmp()` calls; builtins as a dict
+belong to the lesson on scopes.
+
+```c
+@@minipy src/eval.c 776 790@@```
+
+`dict_getitem_ref()` returns a new reference, as CPython's
+`PyDict_GetItemRef()` does, which is what `eval()` has returned since
+lesson 6. The order of the two searches matters when a variable has
+the name of a type. The first exercise below is about that.
+
+## Deleting a name
+
+`DELETE_NAME`
+([Python/bytecodes.c#L2018-L2035](https://github.com/python/cpython/blob/v3.15.2/Python/bytecodes.c#L2018-L2035))
+deletes the key from the locals and turns any failure into a
+`NameError`:
+
+```c
+@@cpy Python/bytecodes.c 2018 2035@@```
+
+Until this lesson minipy refused `del x`, because there was no dict to
+delete from. `delete_name()`
+([src/eval.c#L445-L465](https://github.com/toothywalrus/minipy/blob/lesson-12.1/src/eval.c#L445-L465))
+is the same operation:
+
+```c
+@@minipy src/eval.c 445 465@@```
+
+The dict's deletion is lesson 11's: the slot becomes a dummy, the entry
+is cleared, and the dict gives back its references to the key and the
+value. With the step `delete_name()` reports, the heap trace says what
+the deletion gave back:
+
+```text
+@@rec heapdel.txt@@```
+
+At `lesson-12` the heap trace took that step for the end of the
+program; `lesson-12.1` fixes that. The three ways to get the
+`NameError`, in both interpreters:
+
+```text
+@@rec errors.txt@@```
+
+A `del` of several targets, `del (x, y), [z]`, deletes them one at a
+time from left to right, as before; `tests/run/names.py` mixes names
+and items in one.
+
+## The table, frame by frame
+
+`./minipy --trace-names examples/names.py` draws the dict of variables
+after each statement, with every search the statement made: one for
+each name it reads and one for the name it stores. The figure plays it
+with lesson 11's dict widget. The keys are strs, so the slots come from
+the strs' hashes, shown by their last four hex digits.
+
+{{< steps src="trace.json" widget="pyc-dict" alt="minipy's dict of variables, step by step through examples/names.py: price taking slot 7 as entry 0 of a new table of 8 slots; tax at slot 6; the reads of price and tax, then total at slot 3; count starting at slot 3, finding total there and moving on to slot 1; del tax turning slot 6 into a dummy and clearing entry 1; text starting at that dummy, searching on to an empty slot 2, then taking the dummy's slot 6 as entry 4; and the four reads of the last line, count's again passing total's slot." >}}
+`./minipy --trace-names examples/names.py`: a frame for each statement,
+with every search it made in the dict of variables.
+{{< /steps >}}
+
+Two steps are worth stopping at. `count` and `total` both hash to slot
+3 in a table of 8, so `count` probes on to slot 1, and every later read
+of `count` makes the same two probes. `text`'s search starts at the
+dummy `del tax` left, goes on to an empty slot to be sure `text` is not
+further along, and then takes the dummy's slot for its new entry, as
+lesson 11's `find_empty_slot()` does; the entry itself is new, entry 4,
+since deleted entries are not reused.
+
+This is CPython's table too. `cpy/slots.py` prints the slots from each
+frame of minipy's trace, and `cpy/names_table.py` makes the same stores
+and the deletion on a plain dict and reads its slots after each:
+
+{{< fold "cpy/slots.py" >}}
+```python
+@@file cpy/slots.py@@```
+{{< /fold >}}
+
+{{< fold "cpy/names_table.py" >}}
+```python
+@@file cpy/names_table.py@@```
+{{< /fold >}}
+
+```text
+@@rec table.txt@@```
+
+Two conditions apply. The comparison is with a plain dict, because the
+real module dict starts with its seven entries and has a larger table
+by the time the program runs; and the str hashes are equal only when
+CPython runs with `PYTHONHASHSEED=0`, as lesson 9 found.
+
+## The interpreter's own objects
+
+The dict of variables and the names' strs belong to the interpreter,
+not to the program: they exist before the first statement and go after
+the last. `eval_init()` makes the dict inside `quiet_begin()` and
+`quiet_end()`
+([src/eval.c#L17-L94](https://github.com/toothywalrus/minipy/blob/lesson-12.1/src/eval.c#L17-L94)),
+which save the object counters and the trace hooks and put them back,
+so that `--refs` and the traces count and draw only what the program
+made, as they did before:
+
+```text
+@@rec example.txt 3 3@@```
+
+The five objects are the program's values, `20`, `3`, `23`, `2` and
+`"paid"`. When the program ends, `eval_free()` deletes the variables
+from the dict in the order they were added, which gives each value its
+reference back, then frees the dict and the strs. CPython keeps the
+module's dict until the interpreter shuts down, and the names, being
+immortal, are never freed.
+
+## How it was tested
+
+```text
+@@rec tests.txt@@```
+
+The new programs in `tests/run/` are `names.py`, which assigns, reads,
+deletes and reassigns names, some referring to the same list, and three
+error cases: deleting a name twice, deleting one never assigned, and
+the type-name case of the first exercise. `err-del-name.py`, which
+lesson 11 kept as a refusal, now deletes a name and then reads it, and
+gets CPython's error, so the programs that differ on purpose are down
+to 9. Each program runs under `--refs` and must end with no object
+alive, and `make compare-run` runs them all through CPython as well.
+
+The dict of variables runs lesson 11's dict code, which `fuzz-dict`
+checks against CPython, str keys included. `tests/traces/names.names.json`
+is the expected `--trace-names` output, and `make sweep` now runs
+`--trace-names` too, on every example and test program, under
+AddressSanitizer. The traces recorded for lessons 1 to 11 came out
+unchanged with the variables in a dict, because the dict's own steps
+stay out of them, except the heap trace's captions for a store, which
+now say that the dict keeps a reference and `store()` gives back the
+one it was handed.
+
+## Where minipy differs
+
+- **No builtins dict.** `builtin()` knows six names by `strcmp()`.
+  `print()`, `len()` and the other functions are not names at all: the
+  evaluator recognises a call to them by its name, so `print = 1` and
+  `del print` are refused. CPython's `del print` says `print` is not
+  defined, since it is a builtin and not in the module's dict
+  (`ex/bindprint.py` is the line `print = 1`, `ex/delprint.py` the line
+  `del print`):
+
+  ```text
+@@rec print.txt 2@@  ```
+
+- **One search on a miss.** With no functions, minipy has one namespace,
+  and a name not in it goes straight to `builtin()`. CPython's
+  `LOAD_NAME` at module level searches the same dict as locals and as
+  globals before the builtins.
+- **Two searches to store or delete.** `peek()` finds the old value for
+  the tracers before the traced search; CPython makes one.
+- **Names are per program.** minipy's strs for names are made for one
+  program and freed with it, and a str constant `"price"` is a separate
+  object from the name `price`. CPython interns names for the whole
+  interpreter and makes them immortal, and interns selected str
+  constants too (`intern_constants()`,
+  [Objects/codeobject.c#L199-L203](https://github.com/python/cpython/blob/v3.15.2/Objects/codeobject.c#L199-L203));
+  the lesson on interning and immortal objects comes back to this.
+- **No `globals()`, no module.** minipy's dict has only the program's
+  names, none of the seven dunder entries, and the program cannot reach
+  it.
+- **No caching.** Inside a function CPython reads globals with
+  `LOAD_GLOBAL`, which specialises into `LOAD_GLOBAL_MODULE`: it
+  remembers the entry's index and checks the keys object's version
+  instead of searching
+  ([Python/bytecodes.c#L2299-L2317](https://github.com/python/cpython/blob/v3.15.2/Python/bytecodes.c#L2299-L2317)).
+  `LOAD_NAME`, which module-level code uses, has no specialised forms in
+  `bytecodes.c`, so it searches every time, as minipy does.
+- **One kind of entry**, as in lesson 11: a module's dict uses CPython's
+  16-byte str-key entries, minipy's the 24-byte general ones. The index
+  table is the same.
+
+## Try it yourself
+
+Check out `lesson-12.1` and keep `make test` and `make check` passing.
+
+1. **A variable named `int`.** What does this print, and where does it
+   stop?
+
+   ```python
+@@file ex/ex1.py 3@@   ```
+
+   {{< answer >}}
+   ```text
+@@rec ex1.txt 3@@   ```
+
+   `int = 5` makes a variable, and the lookup finds the variable before
+   `builtin()`, so `int + 1` is 6. Deleting the variable uncovers the
+   type again: the second `print` shows `int`, the class, and
+   `type(7) is int` is true. The second `del int` has nothing to delete,
+   since the type was never in the dict, and both interpreters raise
+   `NameError`. In CPython the type is in the builtins' dict, which
+   `DELETE_NAME` never touches.
+   {{< /answer >}}
+
+2. **Deleted, then assigned again.** In this program, where does `a`'s
+   second entry go, and in what order would CPython's `globals()` list
+   the two names?
+
+   ```python
+@@file ex/ex2.py 3@@   ```
+
+   {{< answer >}}
+   ```text
+@@rec ex2.txt 3@@   ```
+
+   `del a` leaves slot 3 a dummy and entry 0 empty. `a = 3` searches from
+   slot 3, passes the dummy, stops at an empty slot, and comes back to
+   the dummy's slot for its new entry, entry 2. So `a` keeps its slot but
+   moves after `b` in the order: a deleted and re-added key counts as
+   new, in minipy and in CPython's module dict alike. `ex/ex2cpy.py` is
+   the same program with one more line:
+
+   ```python
+@@file ex/ex2cpy.py 3@@   ```
+   {{< /answer >}}
+
+3. **The sixth variable.** A program assigns `one` to `six`, in that
+   order, then prints `one + six` (`ex/ex3.py`). Which assignment makes
+   minipy's dict of variables grow? CPython's module dict starts with
+   seven names of its own: how big is its table in
+   `cpy/module_table.py`, before and after that script adds five
+   variables?
+
+   {{< answer >}}
+   ```python
+@@file cpy/module_table.py 3@@   ```
+
+   ```text
+@@rec ex3.txt 3@@   ```
+
+   A table of 8 slots has room for 5 entries, so `six` finds none left
+   and the table is rebuilt for `used × 3` = 15, at 16 slots, as in
+   lesson 11. It is also the slowest store of the six: before it reaches
+   an empty slot, its search passes every other name's slot, `five`'s
+   three times. `cpy/module_table.py` reads CPython's table from inside
+   the script: with the seven dunder names, `ctypes` and the function
+   `table`, the dict has 9 entries in 16 slots before the first
+   variable, with room for one more, and after five variables it has
+   32 slots.
+   {{< /answer >}}
+
+## Sources
+
+minipy, tag [`lesson-12.1`](https://github.com/toothywalrus/minipy/tree/lesson-12.1):
+`src/eval.c` (`intern_name`, `store`, `delete_name`, the `Name` case,
+`eval_init`, `eval_free`, `quiet_begin`), `src/eval.h` (`Eval`,
+`EName`), `src/ast.h` (`Name.ix`), `src/mtrace.c` (`--trace-names`),
+`tests/run/names.py`, `tests/sweep-traces.sh`. Built with `cc` (Apple
+clang 21.0.0) on macOS; the outputs above were recorded with that build
+and Python 3.15.2.
+
+CPython v3.15.2:
+
+- [Python/bytecodes.c#L1998-L2016](https://github.com/python/cpython/blob/v3.15.2/Python/bytecodes.c#L1998-L2016) `STORE_NAME`
+- [Python/bytecodes.c#L2018-L2035](https://github.com/python/cpython/blob/v3.15.2/Python/bytecodes.c#L2018-L2035) `DELETE_NAME`
+- [Python/bytecodes.c#L2244-L2249](https://github.com/python/cpython/blob/v3.15.2/Python/bytecodes.c#L2244-L2249) `LOAD_NAME`
+- [Python/ceval.c#L3669-L3707](https://github.com/python/cpython/blob/v3.15.2/Python/ceval.c#L3669-L3707) `_PyEval_LoadName`: locals, globals, builtins
+- [Python/pythonrun.c#L536](https://github.com/python/cpython/blob/v3.15.2/Python/pythonrun.c#L536) a script runs with its module's dict as globals and locals
+- [Objects/codeobject.c#L181-L197](https://github.com/python/cpython/blob/v3.15.2/Objects/codeobject.c#L181-L197) `intern_strings`, and [#L696](https://github.com/python/cpython/blob/v3.15.2/Objects/codeobject.c#L696) its call on `co_names`
+- [Objects/dictobject.c#L1160-L1173](https://github.com/python/cpython/blob/v3.15.2/Objects/dictobject.c#L1160-L1173) `compare_unicode_unicode`: identity first
+- [Objects/codeobject.c#L199-L203](https://github.com/python/cpython/blob/v3.15.2/Objects/codeobject.c#L199-L203) `intern_constants`: selected str constants
+- [Include/internal/pycore_dict.h#L194-L198](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_dict.h#L194-L198) `DictKeysKind`
+- [Python/bytecodes.c#L2251-L2254](https://github.com/python/cpython/blob/v3.15.2/Python/bytecodes.c#L2251-L2254) the `LOAD_GLOBAL` family, and [#L2299-L2317](https://github.com/python/cpython/blob/v3.15.2/Python/bytecodes.c#L2299-L2317) `_LOAD_GLOBAL_MODULE`
