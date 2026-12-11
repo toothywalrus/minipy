@@ -151,7 +151,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 13: reference counting.\n", stderr);
+          "This is minipy at lesson 14: finding reference counting bugs.\n", stderr);
     return 2;
 }
 
@@ -233,24 +233,6 @@ typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP, RUN_TRACE_OP
                RUN_TRACE_INT, RUN_TRACE_STR,
                RUN_TRACE_LIST, RUN_TRACE_DICT, RUN_TRACE_NAMES } RunMode;
 
-/* --refs: what is left once the program is over and its variables are
-   gone. Every heap object should have been freed, and every static object
-   should be back to the one reference the interpreter holds. */
-static void report_refs(void)
-{
-    char changed[200];
-    int n = static_objects_changed(changed, sizeof changed);
-    fprintf(stderr, "[refs] %" PRId64 " objects alive: %" PRId64 " made, %" PRId64 " freed; ",
-            objects_created - objects_freed, objects_created, objects_freed);
-    if (frees_deferred)
-        fprintf(stderr, "%" PRId64 " free%s put off; ", frees_deferred,
-                frees_deferred == 1 ? "" : "s");
-    if (n)
-        fprintf(stderr, "static objects changed: %s\n", changed);
-    else
-        fprintf(stderr, "static objects back to their starting counts\n");
-}
-
 /* Run the program: parse it, check that the evaluator can run all of it,
    then run it. */
 static int run(const char *path, char *src, int len, bool implicit_newline, RunMode mode)
@@ -275,7 +257,7 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
         fprintf(stderr, "%s:%d:%d: error: %s\n", path, p.error_line, p.error_col + 1, p.error);
         arena_free(&arena);
         if (mode == RUN_REFS)
-            report_refs();
+            refs_report(stderr);
         return 1;
     }
     if (eval_check(&ev, m)) {
@@ -362,7 +344,7 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
         htrace_end(&htr, &ev);
     arena_free(&arena);
     if (mode == RUN_REFS)
-        report_refs();
+        refs_report(stderr);
     return status;
 }
 

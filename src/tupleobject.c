@@ -22,11 +22,9 @@ static TupleObject *tuple_alloc(int64_t n)
         perror("minipy");
         exit(2);
     }
-    t->base.refcnt = 1;
-    t->base.type = &Tuple_Type;
+    object_made(&t->base, &Tuple_Type);
     t->size = n;
     t->hash = -1;
-    objects_created++;
     return t;
 }
 
@@ -53,7 +51,7 @@ static void tuple_dealloc(Object *self)
         object_hook(self, false);
     for (int64_t i = as_tuple(self)->size; i-- > 0;)
         decref(as_tuple(self)->items[i]);
-    objects_freed++;
+    object_freed(self);
     free(self);
 }
 
@@ -175,7 +173,7 @@ static SequenceMethods tuple_as_sequence = {
 };
 
 TypeObject Tuple_Type = {
-    .base = { 1, &Type_Type }, .name = "tuple",
+    .base = STATIC_HEADER(&Type_Type), .name = "tuple",
     .dealloc = tuple_dealloc, .repr_alloc = tuple_repr,
     .as_sequence = &tuple_as_sequence, .subscript = tuple_subscript,
     .richcompare = tuple_richcompare, .hash = tuple_hash,

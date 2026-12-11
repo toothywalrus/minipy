@@ -16,11 +16,29 @@ minipy-asan: $(SRC) $(HDR)
 	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 	    -fno-omit-frame-pointer -o $@ $(SRC)
 
+# The debug build: REF_DEBUG keeps a total of the references held and a
+# list of the live objects, which --refs prints at the end.
+minipy-debug: $(SRC) $(HDR)
+	$(CC) $(CFLAGS) -DREF_DEBUG -o $@ $(SRC)
+
+# The planted reference counting bugs of tests/refbugs, each a small C
+# program over minipy's objects, built with the debug build's REF_DEBUG and
+# with AddressSanitizer, -O0 so that every function shows in a report.
+LIBSRC = $(filter-out src/main.c,$(SRC))
+REFBUGS = leak uaf
+refbugs: $(REFBUGS:%=tests/refbugs/%-debug) $(REFBUGS:%=tests/refbugs/%-asan)
+tests/refbugs/%-debug: tests/refbugs/%.c $(LIBSRC) $(HDR)
+	$(CC) $(CFLAGS) -DREF_DEBUG -Isrc -o $@ $< $(LIBSRC)
+tests/refbugs/%-asan: tests/refbugs/%.c $(LIBSRC) $(HDR)
+	$(CC) $(CFLAGS) -O0 -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc -o $@ $< $(LIBSRC)
+
 test: minipy
 	sh tests/run.sh ./minipy
 
-check: test minipy-asan
+check: test minipy-asan minipy-debug refbugs
 	sh tests/run.sh ./minipy-asan
+	sh tests/run.sh ./minipy-debug
+	sh tests/refbugs.sh
 
 # Not part of `make test`: needs python3 (CPython 3.15) on PATH.
 compare: minipy
@@ -79,7 +97,7 @@ expected: minipy
 	python3 tests/record-expected.py ./minipy
 
 clean:
-	rm -f minipy minipy-asan
-	rm -rf minipy.dSYM minipy-asan.dSYM
+	rm -f minipy minipy-asan minipy-debug tests/refbugs/*-debug tests/refbugs/*-asan
+	rm -rf minipy.dSYM minipy-asan.dSYM minipy-debug.dSYM tests/refbugs/*.dSYM
 
-.PHONY: test check compare compare-ast compare-run fuzz fuzz-ast fuzz-eval fuzz-int fuzz-float fuzz-str fuzz-list fuzz-dict sweep expected clean
+.PHONY: test check refbugs compare compare-ast compare-run fuzz fuzz-ast fuzz-eval fuzz-int fuzz-float fuzz-str fuzz-list fuzz-dict sweep expected clean

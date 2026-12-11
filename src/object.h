@@ -19,14 +19,26 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 typedef struct TypeObject TypeObject;
 
-/* The header. */
-typedef struct {
+/* The header. The debug build (make minipy-debug, which defines REF_DEBUG)
+   adds three fields to every object, for --refs: the links of a list of
+   the heap objects alive, and the object's number in the order the
+   program made them, the "#3" of "list #3". */
+typedef struct Object {
     int64_t refcnt;             /* references to this object */
     TypeObject *type;
+#ifdef REF_DEBUG
+    struct Object *live_prev, *live_next;
+    int64_t serial;             /* 0: one of the interpreter's own */
+#endif
 } Object;
+
+/* The header of a static object, which the C compiler lays out: a count
+   of 1, the interpreter's own reference. */
+#define STATIC_HEADER(t) { .refcnt = 1, .type = (t) }
 
 /* A slot returns a new reference, or NULL with an error set (err_format),
    or, for the operators, a new reference to NotImplemented: "not for these
@@ -380,8 +392,18 @@ Object *bool_from(bool b);              /* a new reference to True or False */
  * reference, but never freed; --refs checks that each count is back where
  * it started. */
 
+#ifdef REF_DEBUG
+/* The debug build's count of every reference held, as CPython's debug
+   build keeps one for sys.gettotalrefcount(): each new object adds 1, each
+   incref() 1, each decref() takes 1 away. */
+extern int64_t ref_total;
+#endif
+
 static inline Object *incref(Object *o)
 {
+#ifdef REF_DEBUG
+    ref_total++;
+#endif
     o->refcnt++;
     return o;
 }
@@ -396,6 +418,9 @@ void static_dealloc(Object *self);
 
 static inline void decref(Object *o)
 {
+#ifdef REF_DEBUG
+    ref_total--;
+#endif
     if (--o->refcnt == 0)
         object_dealloc(o);
 }
@@ -462,8 +487,24 @@ void err_format(const char *fmt, ...)
 const char *err_take(void);             /* the message; clears it */
 
 /* Counting, for --refs: heap objects made and freed so far, and the frees
-   object_dealloc() put off to keep the C stack shallow. */
+   object_dealloc() put off to keep the C stack shallow. objects_quiet is
+   set while the interpreter makes its own objects (eval.c), which are not
+   the program's: the debug build numbers them 0. */
 extern int64_t objects_created, objects_freed, frees_deferred;
+extern bool objects_quiet;
+
+/* Every heap object passes through these two: object_made() when it has
+   just been allocated, which sets its count to 1 and its type, and
+   object_freed() just before its memory is given back. They count it for
+   --refs, and in the debug build keep the list of live objects. */
+void object_made(Object *o, TypeObject *type);
+void object_freed(Object *o);
+
+/* What --refs prints on out once the program is over: how many heap
+   objects are left alive, made and freed, and the static objects whose
+   counts are not back where they started. The debug build first prints
+   the total of references held and each object left alive. */
+void refs_report(FILE *out);
 
 /* Static objects whose count is not what it was at the start, written as
    "None 3, int 2" into buf; returns how many there are. */

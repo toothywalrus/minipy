@@ -19,6 +19,8 @@
 # and each of them again with `minipy --refs NAME.py`, whose last line must
 # say that no object is left alive and that every static object is back to
 # its starting reference count, whether the program ended normally or not.
+# The debug build (minipy-debug) also prints the total of references held,
+# which must be 0.
 #
 # Then the traces: tests/traces/NAME.json is the expected output of
 # `minipy --trace examples/NAME.py`, tests/traces/NAME.expr.json that of
@@ -75,6 +77,10 @@ run_cases "" tests/run out
 for f in tests/run/*.py; do
     "$MINIPY" --refs "$f" > /dev/null 2> "$tmp/err"
     last=$(tail -n 1 "$tmp/err")
+    total=$(grep '^\[refs\] total references: ' "$tmp/err")
+    if [ -n "$total" ] && [ "$total" != "[refs] total references: 0" ]; then
+        last="$total"
+    fi
     case $last in
         "[refs] 0 objects alive: "*"; static objects back to their starting counts")
             pass=$((pass + 1)) ;;

@@ -8,6 +8,10 @@
 #include "object.h"
 
 int64_t objects_created, objects_freed, frees_deferred;
+bool objects_quiet;
+#ifdef REF_DEBUG
+int64_t ref_total;
+#endif
 void (*object_hook)(Object *o, bool made);
 void (*op_hook)(const OpStep *step);
 
@@ -96,23 +100,23 @@ static int64_t identity_hash(Object *self)
 
 /* The type of every type, its own included. */
 TypeObject Type_Type = {
-    .base = { 1, &Type_Type }, .name = "type",
+    .base = STATIC_HEADER(&Type_Type), .name = "type",
     .dealloc = static_dealloc, .repr = type_repr, .hash = identity_hash,
 };
 
 TypeObject NoneType_Type = {
-    .base = { 1, &Type_Type }, .name = "NoneType",
+    .base = STATIC_HEADER(&Type_Type), .name = "NoneType",
     .dealloc = static_dealloc, .repr = none_repr, .as_number = &none_as_number,
     .hash = none_hash,
 };
 
 TypeObject NotImplementedType_Type = {
-    .base = { 1, &Type_Type }, .name = "NotImplementedType",
+    .base = STATIC_HEADER(&Type_Type), .name = "NotImplementedType",
     .dealloc = static_dealloc, .repr = notimplemented_repr, .hash = identity_hash,
 };
 
-Object None_Object = { 1, &NoneType_Type };
-Object NotImplemented_Object = { 1, &NotImplementedType_Type };
+Object None_Object = STATIC_HEADER(&NoneType_Type);
+Object NotImplemented_Object = STATIC_HEADER(&NotImplementedType_Type);
 
 /* ------------------------------------------------------- type_ready() */
 
@@ -184,6 +188,70 @@ void objects_init(void)
 Object *bool_from(bool b)
 {
     return incref(b ? True : False);
+}
+
+/* ------------------------------------------------ made and freed */
+
+#ifdef REF_DEBUG
+/* The debug build's list of live heap objects, oldest first, linked
+   through their headers, as CPython's Py_TRACE_REFS build linked them
+   until 3.12 (it keeps a hash table of them since 3.13). The static
+   objects are not on it. */
+static Object live = { 0, NULL, &live, &live, 0 };
+#endif
+
+void object_made(Object *o, TypeObject *type)
+{
+    o->refcnt = 1;
+    o->type = type;
+    objects_created++;
+#ifdef REF_DEBUG
+    ref_total++;                /* the new object's one reference */
+    o->serial = objects_quiet ? 0 : objects_created;
+    o->live_prev = live.live_prev;
+    o->live_next = &live;
+    live.live_prev->live_next = o;
+    live.live_prev = o;
+#endif
+}
+
+void object_freed(Object *o)
+{
+    objects_freed++;
+#ifdef REF_DEBUG
+    o->live_prev->live_next = o->live_next;
+    o->live_next->live_prev = o->live_prev;
+#else
+    (void)o;
+#endif
+}
+
+void refs_report(FILE *out)
+{
+#ifdef REF_DEBUG
+    fprintf(out, "[refs] total references: %" PRId64 "\n", ref_total);
+    for (Object *o = live.live_next; o != &live; o = o->live_next) {
+        char buf[60];
+        object_repr(o, buf, sizeof buf);
+        if (o->serial)
+            fprintf(out, "[refs] alive: %s #%" PRId64 ", refcnt %" PRId64 ": %s\n", o->type->name,
+                    o->serial, o->refcnt, buf);
+        else
+            fprintf(out, "[refs] alive: %s of the interpreter's own, refcnt %" PRId64 ": %s\n",
+                    o->type->name, o->refcnt, buf);
+    }
+#endif
+    char changed[200];
+    int n = static_objects_changed(changed, sizeof changed);
+    fprintf(out, "[refs] %" PRId64 " objects alive: %" PRId64 " made, %" PRId64 " freed; ",
+            objects_created - objects_freed, objects_created, objects_freed);
+    if (frees_deferred)
+        fprintf(out, "%" PRId64 " free%s put off; ", frees_deferred,
+                frees_deferred == 1 ? "" : "s");
+    if (n)
+        fprintf(out, "static objects changed: %s\n", changed);
+    else
+        fprintf(out, "static objects back to their starting counts\n");
 }
 
 /* The count reached 0: the type knows how to free its objects. Freeing a

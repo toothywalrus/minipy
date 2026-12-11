@@ -63,7 +63,7 @@ static void int_dealloc(Object *self)
 {
     if (object_hook)
         object_hook(self, false);
-    objects_freed++;
+    object_freed(self);
     free(self);
 }
 
@@ -77,11 +77,9 @@ static IntObject *int_alloc(int64_t n)
         perror("minipy");
         exit(2);
     }
-    o->base.refcnt = 1;
-    o->base.type = &Int_Type;
+    object_made(&o->base, &Int_Type);
     o->size = n;
     o->digits[0] = 0;
-    objects_created++;
     return o;
 }
 
@@ -965,7 +963,7 @@ static int64_t int_hash(Object *self)
 }
 
 TypeObject Int_Type = {
-    .base = { 1, &Type_Type }, .name = "int",
+    .base = STATIC_HEADER(&Type_Type), .name = "int",
     .dealloc = int_dealloc, .repr = int_repr,
     .as_number = &int_as_number, .richcompare = int_richcompare, .hash = int_hash,
 };
@@ -973,13 +971,13 @@ TypeObject Int_Type = {
 /* bool's objects are static: its dealloc is static_dealloc(), not the
    int_dealloc() it would get from int, which would free() True. */
 TypeObject Bool_Type = {
-    .base = { 1, &Type_Type }, .name = "bool", .base_type = &Int_Type,
+    .base = STATIC_HEADER(&Type_Type), .name = "bool", .base_type = &Int_Type,
     .dealloc = static_dealloc, .repr = bool_repr, .as_number = &bool_as_number,
 };
 
 /* True is the one-digit int 1, False the int 0 with no digit in use. */
-IntObject True_Object = { { 1, &Bool_Type }, 1, { 1 } };
-IntObject False_Object = { { 1, &Bool_Type }, 0, { 0 } };
+IntObject True_Object = { STATIC_HEADER(&Bool_Type), 1, { 1 } };
+IntObject False_Object = { STATIC_HEADER(&Bool_Type), 0, { 0 } };
 
 #define SLOT(f) { (void (*)(void))f, #f }
 const SlotName int_slot_names[] = {

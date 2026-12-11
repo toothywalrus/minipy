@@ -35,14 +35,12 @@ static Object *str_alloc(int64_t length, uint32_t maxchar)
     StrObject *s = malloc(sizeof *s + (size_t)(length + 1) * kind);
     if (!s)
         return NULL;
-    s->base.refcnt = 1;
-    s->base.type = &Str_Type;
+    object_made(&s->base, &Str_Type);
     s->length = length;
     s->hash = -1;
     s->kind = kind;
     s->ascii = maxchar < 0x80;
     memset((char *)(s + 1) + length * kind, 0, kind);
-    objects_created++;
     return &s->base;
 }
 
@@ -201,7 +199,7 @@ static void str_dealloc(Object *self)
 {
     if (object_hook)
         object_hook(self, false);
-    objects_freed++;
+    object_freed(self);
     free(self);
 }
 
@@ -444,7 +442,7 @@ static SequenceMethods str_as_sequence = {
 };
 
 TypeObject Str_Type = {
-    .base = { 1, &Type_Type }, .name = "str",
+    .base = STATIC_HEADER(&Type_Type), .name = "str",
     .dealloc = str_dealloc, .repr = str_repr_slot, .str = str_str,
     .as_sequence = &str_as_sequence,
     .subscript = str_subscript, .richcompare = str_richcompare, .hash = str_hash,

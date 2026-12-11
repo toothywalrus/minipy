@@ -21,6 +21,7 @@
    program's own objects. */
 typedef struct {
     int64_t created, freed;
+    bool quiet;
     void (*object)(Object *, bool);
     void (*str)(const StrStep *);
     void (*dict)(const DictStep *);
@@ -28,7 +29,8 @@ typedef struct {
 
 static Quiet quiet_begin(void)
 {
-    Quiet q = { objects_created, objects_freed, object_hook, str_hook, dict_hook };
+    Quiet q = { objects_created, objects_freed, objects_quiet, object_hook, str_hook, dict_hook };
+    objects_quiet = true;
     object_hook = NULL;
     str_hook = NULL;
     dict_hook = NULL;
@@ -39,6 +41,7 @@ static void quiet_end(Quiet q)
 {
     objects_created = q.created;
     objects_freed = q.freed;
+    objects_quiet = q.quiet;
     object_hook = q.object;
     str_hook = q.str;
     dict_hook = q.dict;

@@ -38,12 +38,10 @@ static ListObject *list_alloc(int64_t n)
         perror("minipy");
         exit(2);
     }
-    l->base.refcnt = 1;
-    l->base.type = &List_Type;
+    object_made(&l->base, &List_Type);
     l->size = 0;
     l->allocated = n;
     l->items = items;
-    objects_created++;
     return l;
 }
 
@@ -127,7 +125,7 @@ static void list_dealloc(Object *self)
     if (object_hook)
         object_hook(self, false);
     list_clear(as_list(self));
-    objects_freed++;
+    object_freed(self);
     free(self);
 }
 
@@ -532,7 +530,7 @@ static SequenceMethods list_as_sequence = {
 };
 
 TypeObject List_Type = {
-    .base = { 1, &Type_Type }, .name = "list",
+    .base = STATIC_HEADER(&Type_Type), .name = "list",
     .dealloc = list_dealloc, .repr_alloc = list_repr,
     .as_sequence = &list_as_sequence, .subscript = list_subscript,
     .ass_subscript = list_ass_subscript, .richcompare = list_richcompare,

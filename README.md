@@ -6,7 +6,7 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-13` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-14` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
@@ -18,7 +18,9 @@ the operands' types, and the variables are entries in a dict.
 ```sh
 make            # builds ./minipy with -std=c11, warnings are errors
 make test       # runs tests/run.sh
-make check      # the tests again, under AddressSanitizer and UBSan
+make check      # the tests again, under AddressSanitizer and UBSan, and with
+                #   the debug build; then the planted bugs of tests/refbugs
+make minipy-debug  # the debug build: a total of references, a list of live objects
 make compare    # minipy's tokens against CPython's; needs python3 on PATH
 make compare-ast  # minipy's syntax trees against CPython's ast.dump()
 make fuzz       # random snippets through both tokenizers; needs python3 too
@@ -291,6 +293,19 @@ not count as references to their type, since the types are static. When
 the program freed objects nested deeper than 1,000, it also says how many
 frees were put off (below).
 
+The debug build, `make minipy-debug`, compiles the same sources with
+`REF_DEBUG` defined, as CPython's debug build defines `Py_REF_DEBUG`. It
+keeps a total of the references held: each new object adds 1, each
+`incref()` 1, each `decref()` takes 1 away, as `sys.gettotalrefcount()`
+counts them in CPython's debug build. And it links every heap object
+into a list while it is alive, through two pointers added to the object
+header, as CPython's `Py_TRACE_REFS` build did until 3.12, with each
+object's number in the order the program made it (the interpreter's own
+objects get 0). `./minipy-debug --refs` prints the total, which
+should be 0 at the end, and each object left alive with its type, number,
+count and repr, before the line above. Unlike CPython's total, minipy's
+counts the static objects' references too.
+
 The rules for references, new, borrowed and taken over, are in the
 comment above `incref()` in `src/object.h`, and every function's comment
 says which it takes and returns. When a count reaches 0,
@@ -455,9 +470,20 @@ those `print()` writes for a str with lone surrogates, as `\udcXX`
 escapes.
 
 `make check` builds with AddressSanitizer and UBSan, with UBSan set to stop
-the program at the first undefined behaviour, and runs the tests again.
-Apple clang's AddressSanitizer does not support leak detection on macOS,
-so the `--refs` counts are the tests' only check for objects never freed.
+the program at the first undefined behaviour, and runs the tests again;
+then once more with the debug build, whose `--refs` total must be 0 for
+every program in `tests/run`. Apple clang's AddressSanitizer does not
+support leak detection on macOS, so the `--refs` counts are the tests'
+only check for objects never freed.
+
+`tests/refbugs/` holds two planted reference counting bugs, small C
+programs over minipy's objects (`src/` without `main.c`): `leak.c`
+forgets a `decref()`, `uaf.c` an `incref()`. `make refbugs` builds each
+with `REF_DEBUG` and with AddressSanitizer at `-O0`, and
+`tests/refbugs.sh`, part of `make check`, checks that the debug build
+lists the leaked ints (`leak-debug.out`) and that AddressSanitizer stops
+`uaf.c` with a heap-use-after-free report whose read is in
+`dict_dealloc()` and whose free is in `int_dealloc()`.
 
 `make expected` rewrites the expected parser outputs, program outputs and
 traces after a change; review the diff.
@@ -471,8 +497,10 @@ command whose output the lesson shows, with the python3 on PATH (CPython
 `ctypes` at that build's offsets). Each writes OUTDIR/NAME.txt, transcripts
 of the commands and their output, and trace.json, the lesson's figure. The
 scripts the commands run, `ex/` and `cpy/`, are in `tools/lessonNN/`, and
-the lessons show them in full. For lessons 12 and 13, which are generated
+the lessons show them in full. For lessons 12 to 14, which are generated
 from `tools/lessonNN/lesson.tmpl` (code excerpts from the tagged tree and
 CPython's, outputs from the transcripts), setting `CPYTHON` to a CPython
 v3.15.2 checkout also writes OUTDIR/index.md. Recorders exist from
-lesson 11 on.
+lesson 11 on. Lesson 14's also needs `PYDEBUG`, the `python.exe` of a
+CPython v3.15.2 build configured `--with-pydebug`, which it runs as
+`python3.15d`.

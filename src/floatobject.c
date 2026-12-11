@@ -18,7 +18,7 @@ static void float_dealloc(Object *self)
 {
     if (object_hook)
         object_hook(self, false);
-    objects_freed++;
+    object_freed(self);
     free(self);
 }
 
@@ -29,10 +29,8 @@ Object *float_new(double value)
         perror("minipy");
         exit(2);
     }
-    o->base.refcnt = 1;
-    o->base.type = &Float_Type;
+    object_made(&o->base, &Float_Type);
     o->value = value;
-    objects_created++;
     if (object_hook)
         object_hook(&o->base, true);
     return &o->base;
@@ -309,7 +307,7 @@ static NumberMethods float_as_number = {
 };
 
 TypeObject Float_Type = {
-    .base = { 1, &Type_Type }, .name = "float",
+    .base = STATIC_HEADER(&Type_Type), .name = "float",
     .dealloc = float_dealloc, .repr = float_repr_slot,
     .as_number = &float_as_number, .richcompare = float_richcompare, .hash = float_hash,
 };

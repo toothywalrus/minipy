@@ -242,11 +242,9 @@ static DictObject *dict_alloc(void)
         perror("minipy");
         exit(2);
     }
-    d->base.refcnt = 1;
-    d->base.type = &Dict_Type;
+    object_made(&d->base, &Dict_Type);
     d->used = 0;
     d->keys = NULL;
-    objects_created++;
     if (object_hook)
         object_hook(&d->base, true);
     return d;
@@ -448,7 +446,7 @@ static void dict_dealloc(Object *self)
             }
         free(k);
     }
-    objects_freed++;
+    object_freed(self);
     free(self);
 }
 
@@ -579,7 +577,7 @@ static SequenceMethods dict_as_sequence = {
 };
 
 TypeObject Dict_Type = {
-    .base = { 1, &Type_Type }, .name = "dict",
+    .base = STATIC_HEADER(&Type_Type), .name = "dict",
     .dealloc = dict_dealloc, .repr_alloc = dict_repr,
     .as_sequence = &dict_as_sequence, .length = dict_length,
     .subscript = dict_subscript, .ass_subscript = dict_ass_subscript,

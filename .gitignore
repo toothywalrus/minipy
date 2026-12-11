@@ -1,4 +1,7 @@
 minipy
 minipy-asan
+minipy-debug
+tests/refbugs/*-debug
+tests/refbugs/*-asan
 *.dSYM/
 __pycache__/

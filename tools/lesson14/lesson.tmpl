@@ -1,0 +1,462 @@
+---
+title: "Finding reference counting bugs"
+description: "Two planted bugs, a missing decref and a missing incref, and the tools that find them: a debug build of minipy that keeps a total of the references held and a list of the objects alive, as CPython's Py_REF_DEBUG and Py_TRACE_REFS builds do; sys.gettotalrefcount, -X showrefcount and the leak hunt of CPython's test runner in a debug CPython; and AddressSanitizer's report of a use after free."
+date: 2026-12-10
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-14
+---
+
+Lesson 13 ended with a check that catches a broken reference counting
+rule anywhere in minipy: run every test program with `--refs`, and fail
+if any object is left alive at the end. It says that something went
+wrong, but not what or where. This lesson is about the what and the
+where.
+
+A count can be wrong in two directions. One too high, and the object is
+never freed: a leak, which does no visible harm until memory runs out.
+One too low, and the object is freed while something still points at
+it: a use after free, which may crash at once, much later or never, and
+may damage whatever object gets the memory next. We plant one of each in
+a small C program over minipy's objects and catch them with two tools: a
+debug build that counts every reference and keeps a list of the objects
+alive, after CPython's debug builds, and AddressSanitizer.
+
+The code is [minipy at tag `lesson-14`](https://github.com/toothywalrus/minipy/tree/lesson-14).
+The debug build is `make minipy-debug`. The planted bugs are in
+`tests/refbugs/`, outside the interpreter, and `make check` runs them as
+tests, after running the 298 tests under AddressSanitizer and again with
+the debug build. Every terminal output below was recorded from a run of
+the command shown with it, and every program the commands run is shown
+in full.
+
+## Two planted bugs
+
+`tests/refbugs/leak.c` builds a list of three squares the way minipy's
+own C code builds objects, and forgets one `decref()`:
+
+```c
+@@file tests/refbugs/leak.c@@```
+
+`list_append()` takes a reference of its own to the item, as CPython's
+`PyList_Append()` does. Each int's count is 1 after `int_new()` and 2
+once the list holds it, and the reference `int_new()` handed to
+`squares()` is never given back. When the list is freed it gives back its
+own reference to each int, and each int stays at 1, kept alive by a
+reference nobody holds.
+
+`tests/refbugs/uaf.c` makes the opposite mistake:
+
+```c
+@@file tests/refbugs/uaf.c@@```
+
+`dict_next()` lends its key and value: the dict still owns those
+references. `first_value()` passes the borrowed value on as a new
+reference, and its caller, trusting the comment, gives it back on line
+38. The int's count was 1, the dict's reference, so it reaches 0 and the
+int is freed while the dict still points at it. On line 39 the dict is
+freed and gives back its reference to the int, in memory that is no
+longer the int's.
+
+Neither bug is in the interpreter. They are two test programs linked
+with minipy's object files, `src/` without `main.c`, so that the tools
+can be shown catching them without breaking minipy. The `Makefile` builds
+each one twice
+(@@link minipy Makefile "# The planted reference counting bugs" "+9"@@):
+
+```make
+@@code minipy Makefile "# The planted reference counting bugs" "+9"@@```
+
+The second build turns optimisation off, so that every function,
+`decref()` included, keeps a frame of its own in AddressSanitizer's
+report.
+
+## What the counts say
+
+Lesson 13's counters are in every build. The AddressSanitizer build of
+`leak.c` prints them at the end with `refs_report()`, the function that
+prints `--refs`:
+
+```text
+@@rec leak-asan.txt@@```
+
+Three objects are alive, four were made and one was freed. That is all
+the counts can say: there is a leak, and how many objects it holds. They
+do not say which three, and in a program that makes millions of objects,
+that is the question.
+
+## A debug build
+
+`make minipy-debug` compiles the same sources with `REF_DEBUG` defined,
+which adds two things. The first is a total of the references held,
+which `incref()` and `decref()` keep
+(@@link minipy src/object.h "/* The debug build's count of every~-1" "+31"@@):
+
+```c
+@@code minipy src/object.h "/* The debug build's count of every~-1" "+31"@@```
+
+A new object adds 1 as well, for the reference its maker receives. If
+every rule is kept, the total equals the sum of all the counts, less the
+static objects' starting 1s, and it is 0 once everything is freed.
+
+The second is a list of the objects alive. The debug build adds three
+fields to the header
+(@@link minipy src/object.h "/* The header. The debug build" "} Object;"@@):
+
+```c
+@@code minipy src/object.h "/* The header. The debug build" "} Object;"@@```
+
+To keep that list, every heap object now passes through two functions:
+each type's allocation calls `object_made()` and each type's dealloc
+calls `object_freed()` just before `free()`. They replace the lines that
+counted objects made and freed in each type's file
+(@@link minipy src/object.c "/* The debug build's list of live heap~-1" "+32"@@):
+
+```c
+@@code minipy src/object.c "/* The debug build's list of live heap~-1" "+32"@@```
+
+The list is circular, through a placeholder object `live` that is never
+freed, so that linking and unlinking need no special case for the first
+or last object. At the end, `refs_report()` starts by printing the total
+and walking the list
+(@@link minipy src/object.c "void refs_report(FILE *out)" "+14"@@):
+
+```c
+@@code minipy src/object.c "void refs_report(FILE *out)" "+14"@@```
+
+The same `leak.c`, built with `REF_DEBUG`:
+
+```text
+@@rec leak.txt@@```
+
+The list was #1 and was freed. The three ints, #2 to #4, are each held
+by one reference, and those three references are the total: the leak
+is three references, not three objects that happen to be alive. The
+values, 0, 1 and 4, point at `squares()`. A program that keeps the rules
+ends at 0, with nothing listed:
+
+```text
+@@rec clean.txt@@```
+
+`make check` now runs every program in `tests/run/` this way too, and
+fails a run whose total is not 0.
+
+## CPython's debug build
+
+CPython's `--with-pydebug` build defines `Py_DEBUG`, and that turns on
+`Py_REF_DEBUG`
+(@@link cpy Include/object.h 54 57@@):
+
+```c
+@@code cpy Include/object.h 54 57@@```
+
+In that build `Py_INCREF()` ends by adding to a total
+(@@link cpy Include/refcount.h 300 306@@):
+
+```c
+@@code cpy Include/refcount.h 300 306@@```
+
+and `Py_DECREF()` subtracts from it in the same way, skipping immortal
+objects. `_Py_NewReference()`, which every new object goes through, adds
+1 for the first reference
+(@@link cpy Objects/object.c 2759 2765@@).
+The total is not one global any more. With the GIL, it is a field of the
+interpreter's state, and in the free-threaded build each thread keeps its
+own, so that no two threads write the same word
+(@@link cpy Objects/object.c 83 99@@):
+
+```c
+@@code cpy Objects/object.c 83 99@@```
+
+`sys.gettotalrefcount()` adds up every interpreter's total, plus the old
+global `_Py_RefTotal`, kept for extensions that still change it, and the
+references leaked by interpreters already finalized
+(@@link cpy Objects/object.c 139 158@@). The function exists only in a
+debug build: `python3` here is the release build of 3.15.2, and
+`python3.15d` a `--with-pydebug` build of the same tag.
+
+```text
+@@rec total.txt@@```
+
+The debug build's second value says that it has no `sys.getobjects()`,
+which comes with a list of live objects, below.
+
+The debug build also prints the total when the interpreter is finalized,
+if started with `-X showrefcount`
+([Doc/using/cmdline.rst#L553-L556](https://github.com/python/cpython/blob/v3.15.2/Doc/using/cmdline.rst#L553-L556)).
+It prints it last, once the interpreter's state has been deleted
+(@@link cpy Python/pylifecycle.c 2590 2595@@), so a program that keeps
+the rules ends at 0. `cpy/leak.py` plants a leak from Python, calling
+the C API's `Py_IncRef()` through `ctypes` with nothing to undo it:
+
+```python
+@@file cpy/leak.py@@```
+
+```text
+@@rec showrefcount.txt@@```
+
+Each number can be accounted for. The second, blocks, counts the memory
+blocks still allocated. An empty list is one block and one reference.
+`[300]` adds the item array, a second block, but no reference: 300 is
+one of the small ints CPython makes once and immortal (the first line),
+and increfs of immortal objects are not counted. `[1025]` adds the int,
+a third block, and the list's reference to it, a second reference,
+since 1025 is a new object with an ordinary count. Leaking one reference leaks everything that the
+object holds, with their counts.
+
+CPython's own test runner uses the total to find leaks. With `-R`, it
+runs a test several times and records how much `sys.gettotalrefcount()`
+grew over each run
+([Lib/test/libregrtest/refleak.py#L140-L164](https://github.com/python/cpython/blob/v3.15.2/Lib/test/libregrtest/refleak.py#L140-L164)).
+The first runs are warm-ups, left out so that the total can settle, and
+the test is reported as leaking if the total grew by at least 1 in every
+run after them
+([#L200-L217](https://github.com/python/cpython/blob/v3.15.2/Lib/test/libregrtest/refleak.py#L200-L217)).
+`cpy/hunt.py` does the same on a small scale:
+
+{{< fold "cpy/hunt.py" >}}
+```python
+@@file cpy/hunt.py@@```
+{{< /fold >}}
+
+```text
+@@rec hunt.txt@@```
+
+The leaky function grows the total by 2 at every call, the list's
+reference and the list's reference to its item, as in `[1025]` above.
+
+## A list of live objects
+
+The total tells that references leaked, not which objects hold them. For
+that CPython has a second option, `Py_TRACE_REFS`, which keeps every
+live object on a list. It is not part of `--with-pydebug`: since 3.8 it
+has its own configure option, `--with-trace-refs`, which also adds
+`sys.getobjects()` and the `PYTHONDUMPREFS` environment variable, to
+print the objects still alive at exit
+([Doc/using/configure.rst#L963-L982](https://github.com/python/cpython/blob/v3.15.2/Doc/using/configure.rst#L963-L982)).
+The debug build used here was not configured with it, as `getobjects`
+missing above shows, so what follows is from the source and was not run.
+
+Up to 3.12 the list ran through two pointers, `_ob_next` and `_ob_prev`,
+added at the start of every object's header
+([Include/object.h#L64-L75 at v3.12.0](https://github.com/python/cpython/blob/v3.12.0/Include/object.h#L64-L75)),
+which made such a build incompatible with extensions compiled for any
+other. Since 3.13 the objects are kept in a hash table keyed by address
+instead, and the build is compatible with the others
+([Doc/whatsnew/3.13.rst#L2604-L2607](https://github.com/python/cpython/blob/v3.15.2/Doc/whatsnew/3.13.rst#L2604-L2607)).
+Adding an object is a table insert
+(@@link cpy Objects/object.c 232 240@@):
+
+```c
+@@code cpy Objects/object.c 232 240@@```
+
+minipy's debug build is the 3.12 design, the pointers in the header. It
+has no extensions to stay compatible with, and a list costs no
+allocation per object.
+
+## A use after free
+
+The debug build cannot catch `uaf.c` reliably. Its count of the freed
+int lives in freed memory, and anything read from there is undefined
+behaviour: the C standard says nothing about what happens. One run of the
+debug build gave this:
+
+```text
+@@rec uaf-debug.txt@@```
+
+The total is the reliable part: one more `decref()` than there were
+references, so it ends at -1, which says that some code gave back a
+reference it did not own. Everything else in that run depended on what
+the freed block held.
+
+AddressSanitizer catches the bug itself. Its build of `uaf.c` stops at
+the first read of the freed int; `sed` keeps the first 25 lines of the
+report:
+
+```text
+@@rec uaf.txt@@```
+
+The report has three stacks. The read, eight bytes at the start of a
+freed block, is `--o->refcnt` in `decref()`, on line 424 of `object.h`,
+called by `dict_dealloc()` as the dict gives back its value, from line 39
+of `uaf.c`. The free was `int_dealloc()`, reached from the `decref()` on
+line 38. The block was allocated by `int_new()` on line 30: 36 bytes, the
+16-byte header, the 8-byte size and three 4-byte digits. The free's stack
+ends at the `decref()` of a reference `main()` did not own. Why it did
+not own it is one step back, in `first_value()`, which no stack names:
+the report shows where the count went wrong, and the reader follows
+that reference back to where it came from. The process id and the
+addresses differ from run to run. The report names files without their
+directories, so no path of the machine it ran on appears.
+
+CPython's debug build checks for this case in `Py_DECREF()`, which reads
+the count before it decrements
+(@@link cpy Include/refcount.h 392 402@@):
+
+```c
+@@code cpy Include/refcount.h 392 402@@```
+
+A freed object's count would be meaningless, but the debug build's
+memory allocator fills every block it frees with the byte `0xDD`
+(`PYMEM_DEADBYTE`,
+@@link cpy Objects/obmalloc.c 3150 3172@@), so a count read from a freed
+object reads as `0xDDDDDDDD`, past the second limit, and the check stops
+the program with "object has negative ref count". That works only until
+the allocator hands the block to a new object. We did not get the check
+to fire in a run: our attempts with `ctypes` freed a list whose block was
+reused before the extra `Py_DecRef()`, which then changed some other
+object's count. CPython can also be built with AddressSanitizer,
+`--with-address-sanitizer`
+([configure.ac#L3495-L3503](https://github.com/python/cpython/blob/v3.15.2/configure.ac#L3495-L3503));
+that build was not tried here.
+
+## Leaks and AddressSanitizer on macOS
+
+AddressSanitizer usually comes with LeakSanitizer, which looks for
+blocks nothing points at when the program exits. The `leak-asan` run
+above printed no report, and asking for leak detection explicitly
+shows why:
+
+```text
+@@rec leak-lsan.txt@@```
+
+Apple clang's AddressSanitizer stops at startup when asked to detect
+leaks, and runs nothing. On this platform the debug build is the only
+tool here that names leaked objects, and the two tools split the work:
+the debug build finds counts too high, AddressSanitizer counts too low.
+
+## How it was tested
+
+```text
+@@rec tests.txt@@```
+
+`make check` runs `make test` first, so its last four lines are the
+tests again, the tests under AddressSanitizer, the tests with the debug
+build, whose `--refs` total must be 0 for each of the 102 programs, and
+`tests/refbugs.sh`. Its three checks are that `leak-debug` prints exactly
+`tests/refbugs/leak-debug.out` (the total of 3 and the three ints), that
+`leak-asan` prints exactly `leak-asan.out` with nothing from
+AddressSanitizer, and that `uaf-asan` stops with a heap-use-after-free
+whose read is in `dict_dealloc()` and whose free is in `int_dealloc()`. The trace files
+and the programs' expected outputs did not change: the debug build's
+extra fields are in its binary only.
+
+## Where minipy differs
+
+- **Statics are counted.** CPython's total leaves out immortal objects;
+  minipy's counts the references to `None`, `True` and the types like any
+  others, so a missing `decref()` of `None` shows in the total as well as
+  in the static check.
+- **One debug build for both.** CPython's `Py_REF_DEBUG` comes with every
+  debug build and its `Py_TRACE_REFS` is a separate option; minipy's
+  `REF_DEBUG` turns on both.
+- **The list is in the header**, as in CPython up to 3.12, not in a hash
+  table as since 3.13. minipy has no extensions whose layout it must
+  match.
+- **No check in `decref()`.** CPython's debug `Py_DECREF()` stops on a
+  count that is not positive or that looks like freed memory; minipy's
+  leaves use after free to AddressSanitizer.
+- **The total is read only at the end.** There is no
+  `sys.gettotalrefcount()` to read it while the program runs, and no
+  count of memory blocks.
+
+## Try it yourself
+
+Check out `lesson-14` and keep `make test` and `make check` passing. The
+C exercises build like the planted bugs: copy the file into
+`tests/refbugs/` and `make` the `-debug` or `-asan` name.
+
+1. **None without a reference.** `ex/ex1.c` has a function that
+   promises a new reference and returns `None` without taking one. What
+   happens, and when? What would the same mistake do in CPython 3.15?
+
+   ```c
+@@file ex/ex1.c 3@@   ```
+
+   {{< answer >}}
+   ```text
+@@rec ex1.txt 1 2 3@@   ```
+
+   The first call returns `None` with its count still at 1, the
+   interpreter's own reference, and the caller's `decref()` takes it to
+   0. `None` is a static object, never freed: its type's dealloc slot is
+   `static_dealloc()`, which stops the program at once. The bug is found
+   on the first call, not at the end.
+
+   In CPython `None` is immortal, so the same mistake goes unnoticed:
+   `cpy/none.py` calls `Py_DecRef()` on it five times too many.
+
+   ```python
+@@file cpy/none.py 3@@   ```
+
+   ```text
+@@rec ex1.txt 3 3 3@@   ```
+   {{< /answer >}}
+
+2. **A leak without a bug.** What does the debug build say about
+   `ex/ex2.py`, and why is the total 2?
+
+   ```python
+@@file ex/ex2.py 3@@   ```
+
+   {{< answer >}}
+   ```text
+@@rec ex2.txt 3@@   ```
+
+   The list holds the int and itself. When the program ends, the
+   variable `xs` gives back its reference, and the list's count goes from
+   2 to 1: the one left is its own, in its second item. Nothing outside
+   the list refers to it, and nothing will free it. The total is the
+   list's 1 and the int's 1, the list's reference to it. No rule was
+   broken: this is a reference cycle, which counting alone cannot free,
+   and the subject of the next lesson.
+   {{< /answer >}}
+
+3. **The fix.** Make `first_value()` in `uaf.c` keep its promise. What
+   do both builds say then?
+
+   {{< answer >}}
+   `ex/ex3.c`, with `return incref(value);`:
+
+   ```c
+@@file ex/ex3.c 3@@   ```
+
+   ```text
+@@rec ex3.txt 3@@   ```
+
+   The int now has two references while `first` is in use, the dict's
+   and the caller's. The caller gives back its own, the dict gives back
+   the other when it is freed, and both builds end with nothing alive;
+   the debug build's total is 0.
+   {{< /answer >}}
+
+## Sources
+
+minipy, tag [`lesson-14`](https://github.com/toothywalrus/minipy/tree/lesson-14):
+`src/object.h` (the header, `incref`, `decref`, `ref_total`),
+`src/object.c` (`object_made`, `object_freed`, `refs_report`), `Makefile`
+(`minipy-debug`, `refbugs`), `tests/refbugs/leak.c`,
+`tests/refbugs/uaf.c`, `tests/refbugs.sh`, `tests/run.sh`. Built with
+`cc` (Apple clang 21.0.0) on macOS; the outputs above were recorded
+with that build, Python 3.15.2 (`python3`), and Python 3.15.2 built
+`--with-pydebug` (`python3.15d`).
+
+CPython v3.15.2:
+
+- [Include/object.h#L54-L57](https://github.com/python/cpython/blob/v3.15.2/Include/object.h#L54-L57) `Py_DEBUG` implies `Py_REF_DEBUG`
+- [Include/refcount.h#L300-L306](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L300-L306) `Py_INCREF` adds to the total
+- [Include/refcount.h#L390-L410](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L390-L410) `Py_DECREF` in a debug build: the check, then the total
+- [Objects/object.c#L83-L158](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L83-L158) `reftotal_add`, `get_global_reftotal`: where the total lives
+- [Objects/object.c#L2759-L2765](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L2759-L2765) `_Py_NewReference`
+- [Python/sysmodule.c#L2036-L2047](https://github.com/python/cpython/blob/v3.15.2/Python/sysmodule.c#L2036-L2047) `sys.gettotalrefcount`
+- [Doc/using/cmdline.rst#L553-L556](https://github.com/python/cpython/blob/v3.15.2/Doc/using/cmdline.rst#L553-L556) and [Python/pylifecycle.c#L2590-L2595](https://github.com/python/cpython/blob/v3.15.2/Python/pylifecycle.c#L2590-L2595) `-X showrefcount`
+- [Lib/test/libregrtest/refleak.py#L140-L217](https://github.com/python/cpython/blob/v3.15.2/Lib/test/libregrtest/refleak.py#L140-L217) the `-R` leak hunt and its rule
+- [Doc/using/configure.rst#L963-L982](https://github.com/python/cpython/blob/v3.15.2/Doc/using/configure.rst#L963-L982) `--with-trace-refs`, and [Doc/whatsnew/3.13.rst#L2604-L2607](https://github.com/python/cpython/blob/v3.15.2/Doc/whatsnew/3.13.rst#L2604-L2607) its ABI since 3.13
+- [Objects/object.c#L176-L268](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L176-L268) the refchain hash table
+- [Objects/obmalloc.c#L3150-L3172](https://github.com/python/cpython/blob/v3.15.2/Objects/obmalloc.c#L3150-L3172) `_PyMem_DebugRawFree` and [Include/internal/pycore_pymem.h#L40-L41](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_pymem.h#L40-L41) the fill bytes
+- [configure.ac#L3495-L3503](https://github.com/python/cpython/blob/v3.15.2/configure.ac#L3495-L3503) `--with-address-sanitizer`
+
+CPython v3.12.0:
+[Include/object.h#L64-L75](https://github.com/python/cpython/blob/v3.12.0/Include/object.h#L64-L75),
+the `_ob_next` and `_ob_prev` fields of the `Py_TRACE_REFS` build.
