@@ -352,12 +352,42 @@ int int_compare_double(const Object *n, double f);
 bool int_as_int64(const Object *o, int64_t *out);
 Object *bool_from(bool b);              /* a new reference to True or False */
 
+/* Reference counting.
+ *
+ * An object's refcnt is the number of references to it that someone owns:
+ * a variable, a list's item, a dict's key or value, a C local that will
+ * give it back. The object is freed when the last of them is given back.
+ * Every Object * in minipy's C code is one of three kinds, and each
+ * function's comment says which it takes and returns:
+ *
+ * - A new reference is owned by whoever receives it, who must give it
+ *   back with decref() or pass it on. eval(), every slot, and the
+ *   functions that return an object (int_new(), list_append(),
+ *   dict_getitem_ref(), object_getitem()) return new references, as
+ *   CPython's PyObject_GetItem() and PyDict_GetItemRef() do.
+ * - A borrowed reference is used without owning it: it is good only as
+ *   long as something else is known to hold the object. Arguments are
+ *   borrowed (binary_op(a, b) does not give back a or b), and so are the
+ *   key and value dict_next() returns, as CPython's PyDict_Next() lends
+ *   them. To keep a borrowed object, incref() it.
+ * - A reference taken over (CPython says "stolen") is a new reference the
+ *   caller hands to a function, which owns it from then on: list_from(),
+ *   tuple_from() and dict_from() take the references to their items, as
+ *   CPython's PyList_SET_ITEM() and PyTuple_SET_ITEM() do.
+ *
+ * The static objects (None, True, False, NotImplemented and the types)
+ * are counted like the others, starting at 1 for the interpreter's own
+ * reference, but never freed; --refs checks that each count is back where
+ * it started. */
+
 static inline Object *incref(Object *o)
 {
     o->refcnt++;
     return o;
 }
 
+/* The count reached 0: free the object, now or, deep inside other frees,
+   a little later (see object.c). */
 void object_dealloc(Object *o);
 
 /* The dealloc slot of the static objects' types: their counts never reach
@@ -431,8 +461,9 @@ void err_format(const char *fmt, ...)
     ;
 const char *err_take(void);             /* the message; clears it */
 
-/* Counting, for --refs: heap objects made and freed so far. */
-extern int64_t objects_created, objects_freed;
+/* Counting, for --refs: heap objects made and freed so far, and the frees
+   object_dealloc() put off to keep the C stack shallow. */
+extern int64_t objects_created, objects_freed, frees_deferred;
 
 /* Static objects whose count is not what it was at the start, written as
    "None 3, int 2" into buf; returns how many there are. */

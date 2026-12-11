@@ -6,7 +6,7 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-12` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-13` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
@@ -287,11 +287,27 @@ program runs and frees after it), and any static object (`None`,
 `True`, `False`, the types) whose count is not back to 1, the reference
 the interpreter holds. Static objects are never freed: a count of one
 that reaches 0 is a bug, and minipy stops with a fatal error. Instances do
-not count as references to their type, since the types are static.
+not count as references to their type, since the types are static. When
+the program freed objects nested deeper than 1,000, it also says how many
+frees were put off (below).
+
+The rules for references, new, borrowed and taken over, are in the
+comment above `incref()` in `src/object.h`, and every function's comment
+says which it takes and returns. When a count reaches 0,
+`object_dealloc()` calls the type's `dealloc` slot, which gives back the
+object's references to what it holds, and so can free those in turn.
+Past 1,000 frees one inside the other, as CPython's `_Py_Dealloc()` does
+when the C stack runs low, `object_dealloc()` puts the object on a stack
+instead, and the outermost free frees what was put there once its own
+work is done: a list nested a million deep is freed without a million
+nested C calls (`tests/run/free-deep.py`). CPython measures the C stack
+left, not the depth, and chains the objects through their GC headers;
+minipy counts the depth and keeps a `realloc()`ed array.
 
 `--trace-heap` writes one JSON frame per expression's value, assignment,
-expression statement and variable released at the end: the variables,
-the objects they point at with their counts, and the type objects.
+`del` of a name, expression statement and variable released at the end:
+the variables, the objects they point at with their counts, and the type
+objects. A frame that frees an object names the objects freed in turn.
 
 `--trace-ops` writes one JSON frame per step of `binary_op()`, or of
 `inplace_op()` for `+=` and `*=`: the operands, the slot read in each

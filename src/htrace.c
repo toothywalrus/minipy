@@ -100,6 +100,27 @@ static bool was_freed(HTrace *tr, const Object *o)
     return false;
 }
 
+/* After "Its count reaches 0, and ... frees it": the objects that freeing
+   it freed in turn, as their last references were given back. */
+static void freed_in_turn(HTrace *tr, const Object *o, char *buf, size_t size)
+{
+    size_t n = 0;
+    int k = 0, total = 0;
+    for (int i = 0; i < tr->nobjs; i++)
+        total += tr->objs[i].freed && tr->objs[i].o != o;
+    for (int i = tr->nobjs; i-- > 0 && n < size;) {     /* the newest first */
+        const HObj *h = &tr->objs[i];
+        if (!h->freed || h->o == o)
+            continue;
+        k++;
+        n += (size_t)snprintf(buf + n, size - n, "%s%s #%d",
+                              k == 1 ? " Freeing it gives back its references, and "
+                              : k == total ? " and " : ", ", h->tname, h->id);
+    }
+    if (k && n < size)
+        snprintf(buf + n, size - n, " %s freed in turn.", k == 1 ? "is" : "are");
+}
+
 void htrace_begin(HTrace *tr, FILE *out, const char *src)
 {
     memset(tr, 0, sizeof *tr);
@@ -324,11 +345,13 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
         if (!s->value && !ev->ending) {
             n = snprintf(t, room, "delete_name() deletes %s from the dict of variables, which "
                          "gives back its reference to %s", s->name, title_of(tr, s->old, true));
-            if (was_freed(tr, s->old))
-                snprintf(t + n, room - (size_t)n, ". Its count reaches 0, and %s(), the "
-                         "dealloc slot of its type, frees it.", dealloc_of(tr, s->old));
-            else
+            if (was_freed(tr, s->old)) {
+                n += snprintf(t + n, room - (size_t)n, ". Its count reaches 0, and %s(), the "
+                              "dealloc slot of its type, frees it.", dealloc_of(tr, s->old));
+                freed_in_turn(tr, s->old, t + n, room - (size_t)n);
+            } else {
                 snprintf(t + n, room - (size_t)n, ".");
+            }
             frame(tr, ev, text, NULL);
             return;
         }
@@ -336,10 +359,12 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
             tr->stmt = NULL;
             n = snprintf(text, sizeof text, "The program is over, and eval_free() gives back "
                          "%s's reference to %s", s->name, title_of(tr, s->old, true));
-            if (was_freed(tr, s->old))
-                snprintf(text + n, sizeof text - (size_t)n, ". Its count reaches 0, and %s(), "
-                         "the dealloc slot of its type, frees it.", dealloc_of(tr, s->old));
-            else
+            if (was_freed(tr, s->old)) {
+                n += snprintf(text + n, sizeof text - (size_t)n, ". Its count reaches 0, and "
+                              "%s(), the dealloc slot of its type, frees it.",
+                              dealloc_of(tr, s->old));
+                freed_in_turn(tr, s->old, text + n, sizeof text - (size_t)n);
+            } else
                 snprintf(text + n, sizeof text - (size_t)n, ".");
             frame(tr, ev, text, NULL);
             return;
@@ -350,9 +375,11 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
         if (s->old)
             n += snprintf(t + n, room - (size_t)n, " %s no longer refers to %s, so store() "
                           "gives back that reference.", s->name, title_of(tr, s->old, true));
-        if (s->old && was_freed(tr, s->old))
-            snprintf(t + n, room - (size_t)n, " Its count reaches 0, and %s(), the "
-                     "dealloc slot of its type, frees it.", dealloc_of(tr, s->old));
+        if (s->old && was_freed(tr, s->old)) {
+            n += snprintf(t + n, room - (size_t)n, " Its count reaches 0, and %s(), the "
+                          "dealloc slot of its type, frees it.", dealloc_of(tr, s->old));
+            freed_in_turn(tr, s->old, t + n, room - (size_t)n);
+        }
         frame(tr, ev, text, s->value);
         return;
     case ESTEP_VALUE:
@@ -398,6 +425,26 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
     case Compare_kind:
         snprintf(t, room, "the comparison is %s: eval() returns a new reference to it and "
                  "gives back its references to the operands.", v);
+        break;
+    case List_kind:
+    case Tuple_kind:
+    case Dict_kind: {
+        /* The display's object takes over the references eval() returned
+           for its items: list_from(), tuple_from(), dict_from(). */
+        int64_t n = e->kind == List_kind ? e->v.List.elts.n
+                  : e->kind == Tuple_kind ? e->v.Tuple.elts.n : 2 * e->v.Dict.keys.n;
+        if (n)
+            snprintf(t, room, "eval() makes %s, which takes over the %" PRId64 " reference%s "
+                     "eval() returned for %s, and returns the one reference to it.", v, n,
+                     n == 1 ? "" : "s", e->kind == Dict_kind ? "its keys and values"
+                     : n == 1 ? "its item" : "its items");
+        else
+            snprintf(t, room, "eval() makes %s, empty, and returns the one reference to it.", v);
+        break;
+    }
+    case Subscript_kind:
+        snprintf(t, room, "object_getitem() returns a new reference to the item, %s, and "
+                 "eval() gives back its references to the container and the index.", v);
         break;
     default:
         snprintf(t, room, "eval() returns a reference to %s.", v);

@@ -7,7 +7,7 @@
 
 #include "object.h"
 
-int64_t objects_created, objects_freed;
+int64_t objects_created, objects_freed, frees_deferred;
 void (*object_hook)(Object *o, bool made);
 void (*op_hook)(const OpStep *step);
 
@@ -186,10 +186,48 @@ Object *bool_from(bool b)
     return incref(b ? True : False);
 }
 
-/* The count reached 0: the type knows how to free its objects. */
+/* The count reached 0: the type knows how to free its objects. Freeing a
+   list, tuple or dict gives back its references to its items, which can
+   free them in turn, each one a C call deeper: a list nested a million
+   deep would need a million nested calls and overflow the C stack. So,
+   as CPython's _Py_Dealloc() does, an object whose count reaches 0 that
+   deep is put on a list instead, and freed when the outermost free
+   returns, from the top of the stack again. */
+#define MAX_FREE_DEPTH 1000
+
+static int free_depth;          /* frees running, one inside the other */
+static Object **later;          /* objects waiting to be freed, a stack */
+static int64_t nlater, later_room;
+
 void object_dealloc(Object *o)
 {
+    if (free_depth >= MAX_FREE_DEPTH) {
+        if (nlater == later_room) {
+            later_room = later_room ? 2 * later_room : 256;
+            later = realloc(later, sizeof *later * (size_t)later_room);
+            if (!later) {
+                perror("minipy");
+                exit(2);
+            }
+        }
+        later[nlater++] = o;
+        frees_deferred++;
+        return;
+    }
+    free_depth++;
     o->type->dealloc(o);
+    if (free_depth == 1) {
+        /* The outermost free: what was put off is freed here, the last
+           put off first, and may put off more. */
+        while (nlater > 0) {
+            Object *p = later[--nlater];
+            p->type->dealloc(p);
+        }
+        free(later);
+        later = NULL;
+        later_room = 0;
+    }
+    free_depth--;
 }
 
 /* When a repr is cut short to fit, the cut can fall inside a character's

@@ -1,6 +1,6 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 12 it runs programs whose values are objects: ints of any size,
+ * At lesson 13 it runs programs whose values are objects: ints of any size,
  * floats, strs, lists, tuples, dicts, bools, None and types, with operators
  * found in the types' slots.
  *   minipy file.py                run the program
@@ -151,7 +151,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 12: variables in a dict.\n", stderr);
+          "This is minipy at lesson 13: reference counting.\n", stderr);
     return 2;
 }
 
@@ -242,6 +242,9 @@ static void report_refs(void)
     int n = static_objects_changed(changed, sizeof changed);
     fprintf(stderr, "[refs] %" PRId64 " objects alive: %" PRId64 " made, %" PRId64 " freed; ",
             objects_created - objects_freed, objects_created, objects_freed);
+    if (frees_deferred)
+        fprintf(stderr, "%" PRId64 " free%s put off; ", frees_deferred,
+                frees_deferred == 1 ? "" : "s");
     if (n)
         fprintf(stderr, "static objects changed: %s\n", changed);
     else
