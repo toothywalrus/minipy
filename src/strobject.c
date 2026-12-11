@@ -32,9 +32,7 @@ static StrObject *as_str(const Object *o)
 static Object *str_alloc(int64_t length, uint32_t maxchar)
 {
     uint8_t kind = maxchar < 0x100 ? 1 : maxchar < 0x10000 ? 2 : 4;
-    StrObject *s = malloc(sizeof *s + (size_t)(length + 1) * kind);
-    if (!s)
-        return NULL;
+    StrObject *s = object_malloc(sizeof *s + (size_t)(length + 1) * kind);
     object_made(&s->base, &Str_Type);
     s->length = length;
     s->hash = -1;
@@ -205,7 +203,7 @@ static void str_dealloc(Object *self)
     if (object_hook)
         object_hook(self, false);
     object_freed(self);
-    free(self);
+    object_free(self);
 }
 
 static int str_repr_slot(Object *self, char *buf, size_t size)

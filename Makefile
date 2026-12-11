@@ -4,9 +4,9 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
 
 SRC = src/main.c src/tokenizer.c src/trace.c src/arena.c src/ast.c src/literal.c \
-      src/parser.c src/ptrace.c src/strace.c src/dtrace.c src/eval.c src/etrace.c src/htrace.c src/otrace.c src/itrace.c src/utrace.c src/ltrace.c src/mtrace.c src/gtrace.c src/gc.c src/ctrace.c src/gentrace.c src/object.c src/intobject.c src/floatobject.c src/strobject.c src/listobject.c src/tupleobject.c src/dictobject.c
+      src/parser.c src/ptrace.c src/strace.c src/dtrace.c src/eval.c src/etrace.c src/htrace.c src/otrace.c src/itrace.c src/utrace.c src/ltrace.c src/mtrace.c src/gtrace.c src/gc.c src/ctrace.c src/gentrace.c src/pooltrace.c src/object.c src/obmalloc.c src/intobject.c src/floatobject.c src/strobject.c src/listobject.c src/tupleobject.c src/dictobject.c
 HDR = src/token.h src/tokenizer.h src/trace.h src/arena.h src/ast.h src/literal.h src/printable.h \
-      src/parser.h src/ptrace.h src/strace.h src/dtrace.h src/eval.h src/etrace.h src/htrace.h src/otrace.h src/itrace.h src/utrace.h src/ltrace.h src/mtrace.h src/gtrace.h src/gc.h src/ctrace.h src/gentrace.h src/object.h
+      src/parser.h src/ptrace.h src/strace.h src/dtrace.h src/eval.h src/etrace.h src/htrace.h src/otrace.h src/itrace.h src/utrace.h src/ltrace.h src/mtrace.h src/gtrace.h src/gc.h src/ctrace.h src/gentrace.h src/pooltrace.h src/object.h src/obmalloc.h
 
 minipy: $(SRC) $(HDR)
 	$(CC) $(CFLAGS) -o $@ $(SRC)
@@ -32,11 +32,21 @@ tests/refbugs/%-debug: tests/refbugs/%.c $(LIBSRC) $(HDR)
 tests/refbugs/%-asan: tests/refbugs/%.c $(LIBSRC) $(HDR)
 	$(CC) $(CFLAGS) -O0 -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc -o $@ $< $(LIBSRC)
 
+# The object allocator on its own, with and without AddressSanitizer.
+tests/obmalloc-test: tests/obmalloc.c src/obmalloc.c src/obmalloc.h
+	$(CC) $(CFLAGS) -Isrc -o $@ tests/obmalloc.c src/obmalloc.c
+tests/obmalloc-asan: tests/obmalloc.c src/obmalloc.c src/obmalloc.h
+	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc -o $@ \
+	    tests/obmalloc.c src/obmalloc.c
+
 test: minipy
 	sh tests/run.sh ./minipy
 
-check: test minipy-asan minipy-debug refbugs
+check: test minipy-asan minipy-debug refbugs tests/obmalloc-test tests/obmalloc-asan
+	tests/obmalloc-test
+	tests/obmalloc-asan
 	sh tests/run.sh ./minipy-asan
+	MINIPY_MALLOC=malloc sh tests/run.sh ./minipy-asan
 	sh tests/run.sh ./minipy-debug
 	sh tests/refbugs.sh
 
@@ -97,7 +107,8 @@ expected: minipy
 	python3 tests/record-expected.py ./minipy
 
 clean:
-	rm -f minipy minipy-asan minipy-debug tests/refbugs/*-debug tests/refbugs/*-asan
+	rm -f minipy minipy-asan minipy-debug tests/refbugs/*-debug tests/refbugs/*-asan \
+	    tests/obmalloc-test tests/obmalloc-asan
 	rm -rf minipy.dSYM minipy-asan.dSYM minipy-debug.dSYM tests/refbugs/*.dSYM
 
 .PHONY: test check refbugs compare compare-ast compare-run fuzz fuzz-ast fuzz-eval fuzz-int fuzz-float fuzz-str fuzz-list fuzz-dict sweep expected clean

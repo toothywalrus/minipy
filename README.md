@@ -6,7 +6,7 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-18` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-19` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
@@ -15,15 +15,19 @@ the operands' types, and the variables are entries in a dict. Reference
 counts free objects as soon as nothing refers to them, and a cycle
 collector frees the rings of lists, tuples and dicts that only refer to
 each other. Some objects are made once and shared: the ints from -5 to
-1024, interned strs, and the static objects, which are immortal.
+1024, interned strs, and the static objects, which are immortal. The
+objects' memory comes from a small-object allocator after CPython's
+pymalloc: arenas, cut into pools, cut into blocks of one size each.
 
 ## Build and test
 
 ```sh
 make            # builds ./minipy with -std=c11, warnings are errors
 make test       # runs tests/run.sh
-make check      # the tests again, under AddressSanitizer and UBSan, and with
-                #   the debug build; then the planted bugs of tests/refbugs
+make check      # the tests again, under AddressSanitizer and UBSan (with the
+                #   pools, then with MINIPY_MALLOC=malloc), and with the debug
+                #   build; then the planted bugs of tests/refbugs and the
+                #   allocator's own test
 make minipy-debug  # the debug build: a total of references, a list of live objects
 make compare    # minipy's tokens against CPython's; needs python3 on PATH
 make compare-ast  # minipy's syntax trees against CPython's ast.dump()
@@ -60,6 +64,9 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-collect examples/collect.py  # each step of the cycle collector
 ./minipy --trace-gens examples/gens.py        # containers moving up the generations
 ./minipy --gc-stats tests/cycles/gens-auto.py # what the collections did
+./minipy --trace-pool examples/pool.py        # the allocator's pools and blocks
+./minipy --alloc-stats examples/pool.py       # what the allocator asked of the system
+MINIPY_MALLOC=malloc ./minipy examples/pool.py  # every object from malloc()
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -427,6 +434,41 @@ examined and how many they found unreachable, as CPython's
 `gc.get_stats()` counts collections, candidates and collected. The
 collection at the end of the program is not counted.
 
+## The object allocator
+
+Every object's memory comes from `object_malloc()` and goes back through
+`object_free()` (`src/obmalloc.c`), after CPython's pymalloc
+(`Objects/obmalloc.c`), with its 64-bit sizes: a request of up to 512
+bytes is rounded up to a multiple of 16, its size class, and served from
+a pool of 16 KiB that holds blocks of that one size; pools are cut from
+arenas of 1 MiB, asked of the system with `mmap()`. A freed block goes on
+the front of its pool's free list and is the next one handed out. A pool
+whose blocks are all free goes back to its arena, and an arena whose
+pools are all free is given back to the system, except one, which is
+kept, as CPython keeps one. `object_free()` tells its own blocks from
+`malloc()`'s by looking the address up in a two-level table with a bit
+for each arena, after CPython's radix tree. Larger requests, and the
+items of lists, the tables of dicts and other memory that is not an object,
+go to `malloc()`.
+
+`MINIPY_MALLOC=malloc` in the environment sends every object to
+`malloc()` and `free()` instead, as `PYTHONMALLOC=malloc` does for
+CPython. Under AddressSanitizer, the pools poison every free block, so a
+use after free is still reported, as `use-after-poison`, but without the
+stack of the free; with `MINIPY_MALLOC=malloc` AddressSanitizer sees
+each object as an allocation of its own and reports a
+`heap-use-after-free` with both stacks. `make check` runs the tests both
+ways.
+
+`--alloc-stats` runs the program, then prints on stderr what the
+allocator did: the blocks handed out and given back, the pools taken,
+the arenas allocated and freed, and the calls to the system and the
+bytes asked; with `MINIPY_MALLOC=malloc`, the `malloc()` and `free()`
+calls. `--trace-pool` writes one JSON frame before the program and one
+after each top-level statement: each pool in use with its blocks, the
+object in each or `free`, and its free list. The debug build's objects
+are 24 bytes larger, so its pools differ.
+
 ## The cycle collector
 
 `src/gc.c` follows CPython's `Python/gc.c`, generations included. Every
@@ -516,8 +558,9 @@ the expected `--trace-int` output, `NAME.str.json` the expected
 output, `NAME.dict.json` the expected `--trace-dict` output,
 `NAME.names.json` the expected `--trace-names` output, `NAME.gc.json`
 the expected `--trace-gc` output, `NAME.collect.json` the expected
-`--trace-collect` output and `NAME.gens.json` the expected `--trace-gens`
-output. The expected
+`--trace-collect` output, `NAME.gens.json` the expected `--trace-gens`
+output and `NAME.pool.json` the expected `--trace-pool` output (not
+checked with the debug build or `MINIPY_MALLOC=malloc`). The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -576,7 +619,7 @@ first two it also checks the index table slot by slot, the table's size,
 
 `make sweep` runs every program in `tests/run`, `tests/cycles` and
 `examples` through each of the evaluator's trace modes (`--trace-eval` to
-`--trace-collect`)
+`--trace-pool`)
 with the AddressSanitizer build, and fails on a crash or on output that
 is not valid JSON. A trace writes bytes that are not UTF-8, such as
 those `print()` writes for a str with lone surrogates, as `\udcXX`
@@ -594,9 +637,16 @@ programs over minipy's objects (`src/` without `main.c`): `leak.c`
 forgets a `decref()`, `uaf.c` an `incref()`. `make refbugs` builds each
 with `REF_DEBUG` and with AddressSanitizer at `-O0`, and
 `tests/refbugs.sh`, part of `make check`, checks that the debug build
-lists the leaked ints (`leak-debug.out`) and that AddressSanitizer stops
-`uaf.c` with a heap-use-after-free report whose read is in
-`dict_dealloc()` and whose free is in `int_dealloc()`.
+lists the leaked ints (`leak-debug.out`), that AddressSanitizer stops
+`uaf.c` with `MINIPY_MALLOC=malloc` with a heap-use-after-free report
+whose read is in `dict_dealloc()` and whose free is in `int_dealloc()`,
+and that with the pools it stops it with a use-after-poison report of
+the same read.
+
+`tests/obmalloc.c` tests the allocator on its own: a freed block handed
+out again, the size classes, requests sent to `malloc()`, and arenas
+given back. `make check` builds and runs it with and without
+AddressSanitizer, which also checks that a freed block is poisoned.
 
 `make expected` rewrites the expected parser outputs, program outputs and
 traces after a change; review the diff.

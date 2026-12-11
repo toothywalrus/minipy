@@ -21,6 +21,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "obmalloc.h"
+
 typedef struct TypeObject TypeObject;
 
 /* The header. The debug build (make minipy-debug, which defines REF_DEBUG)

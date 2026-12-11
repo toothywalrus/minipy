@@ -11,7 +11,8 @@ tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
 `--trace-int`, NAME.str.json from `--trace-str`, NAME.list.json from
 `--trace-list`, NAME.dict.json from `--trace-dict`, NAME.names.json from
 `--trace-names`, NAME.gc.json from `--trace-gc`, NAME.collect.json from
-`--trace-collect`, NAME.gens.json from `--trace-gens`) on examples/NAME.py; and
+`--trace-collect`, NAME.gens.json from `--trace-gens`, NAME.pool.json from
+`--trace-pool`) on examples/NAME.py; and
 tests/cycles/NAME.out and NAME.refs from `minipy --refs NAME.py`, its
 stdout and the last line of its stderr.
 A NAME.err left over from an input that no longer fails is reported, not
@@ -27,7 +28,7 @@ MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-d
          ".int": "--trace-int", ".str": "--trace-str",
          ".list": "--trace-list", ".dict": "--trace-dict",
          ".names": "--trace-names", ".gc": "--trace-gc", ".collect": "--trace-collect",
-         ".gens": "--trace-gens"}
+         ".gens": "--trace-gens", ".pool": "--trace-pool"}
 
 
 def main():

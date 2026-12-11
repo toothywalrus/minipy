@@ -5,3 +5,5 @@ tests/refbugs/*-debug
 tests/refbugs/*-asan
 *.dSYM/
 __pycache__/
+tests/obmalloc-test
+tests/obmalloc-asan

@@ -1,6 +1,6 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 18 it runs programs whose values are objects: ints of any size,
+ * At lesson 19 it runs programs whose values are objects: ints of any size,
  * floats, strs, lists, tuples, dicts, bools, None and types, with operators
  * found in the types' slots.
  *   minipy file.py                run the program
@@ -17,6 +17,8 @@
  *   minipy --trace-gc file.py     the containers and their references
  *   minipy --trace-collect file.py  each step of the cycle collector
  *   minipy --trace-gens file.py   the containers in their generations
+ *   minipy --alloc-stats file.py  run it, then report the allocator's work
+ *   minipy --trace-pool file.py   the allocator's pools and their blocks
  * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
@@ -48,6 +50,7 @@
 #include "gtrace.h"
 #include "ctrace.h"
 #include "gentrace.h"
+#include "pooltrace.h"
 #include "gc.h"
 #include "eval.h"
 #include "tokenizer.h"
@@ -155,6 +158,8 @@ static int usage(void)
           "       minipy --trace-gc FILE.py\n"
           "       minipy --trace-collect FILE.py\n"
           "       minipy --trace-gens FILE.py\n"
+          "       minipy --alloc-stats FILE.py\n"
+          "       minipy --trace-pool FILE.py\n"
           "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
@@ -163,7 +168,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 18: small ints, interning and immortal objects.\n", stderr);
+          "This is minipy at lesson 19: the object allocator.\n", stderr);
     return 2;
 }
 
@@ -244,7 +249,8 @@ static int parse(const char *path, char *src, int len, bool implicit_newline,
 typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP, RUN_TRACE_OPS,
                RUN_TRACE_INT, RUN_TRACE_STR,
                RUN_TRACE_LIST, RUN_TRACE_DICT, RUN_TRACE_NAMES, RUN_TRACE_GC,
-               RUN_TRACE_COLLECT, RUN_GC_STATS, RUN_TRACE_GENS } RunMode;
+               RUN_TRACE_COLLECT, RUN_GC_STATS, RUN_TRACE_GENS, RUN_ALLOC_STATS,
+               RUN_TRACE_POOL } RunMode;
 
 /* --gc-stats: what the collections of each generation did while the
    program ran, before the collection at its end. */
@@ -275,6 +281,7 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
     GTrace gtr;
     CTrace ctr;
     NTrace ntr;
+    ATrace atr;
     arena_init(&arena);
     tokenizer_init(&t, src, len, implicit_newline);
     parser_init(&p, &t, &arena);
@@ -340,6 +347,12 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
             ev.hook = ntrace_eval_step;
             ev.hook_ctx = &ntr;
         }
+        if (mode == RUN_TRACE_POOL) {
+            atrace_begin(&atr, stdout, src, &ev);
+            ev.out = NULL;
+            ev.hook = atrace_eval_step;
+            ev.hook_ctx = &atr;
+        }
         if (mode == RUN_TRACE_GC) {
             gtrace_begin(&gtr, stdout, src);
             ev.out = NULL;
@@ -355,6 +368,10 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
         eval_module(&ev, m);
         if (mode == RUN_TRACE_EVAL) {
             etrace_end(&etr, &ev);
+            ev.hook = NULL;
+        }
+        if (mode == RUN_TRACE_POOL) {
+            atrace_end(&atr);
             ev.hook = NULL;
         }
         if (mode == RUN_TRACE_OPS) {
@@ -406,6 +423,8 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
     arena_free(&arena);
     if (mode == RUN_REFS)
         refs_report(stderr);
+    if (mode == RUN_ALLOC_STATS)
+        alloc_stats_report(stderr);
     return status;
 }
 
@@ -437,6 +456,8 @@ int main(int argc, char **argv)
     bool trace_collect = strcmp(mode, "--trace-collect") == 0;
     bool stats = strcmp(mode, "--gc-stats") == 0;
     bool trace_gens = strcmp(mode, "--trace-gens") == 0;
+    bool alloc_stats = strcmp(mode, "--alloc-stats") == 0;
+    bool trace_pool = strcmp(mode, "--trace-pool") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
@@ -444,7 +465,7 @@ int main(int argc, char **argv)
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
     if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap && !trace_ops &&
         !trace_int && !trace_str && !trace_list && !trace_dict && !trace_names && !trace_gc &&
-        !trace_collect && !stats && !trace_gens)
+        !trace_collect && !stats && !trace_gens && !alloc_stats && !trace_pool)
         return usage();
 
     const char *path = argv[2];
@@ -466,6 +487,8 @@ int main(int argc, char **argv)
                  : trace_collect ? run(path, src, len, implicit_newline, RUN_TRACE_COLLECT)
                  : stats ? run(path, src, len, implicit_newline, RUN_GC_STATS)
                  : trace_gens ? run(path, src, len, implicit_newline, RUN_TRACE_GENS)
+                 : alloc_stats ? run(path, src, len, implicit_newline, RUN_ALLOC_STATS)
+                 : trace_pool ? run(path, src, len, implicit_newline, RUN_TRACE_POOL)
                  : parser ? parse(path, src, len, implicit_newline, mode)
                           : tokenize(path, src, len, implicit_newline, trace);
     free(src);

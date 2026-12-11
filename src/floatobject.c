@@ -19,16 +19,12 @@ static void float_dealloc(Object *self)
     if (object_hook)
         object_hook(self, false);
     object_freed(self);
-    free(self);
+    object_free(self);
 }
 
 Object *float_new(double value)
 {
-    FloatObject *o = malloc(sizeof *o);
-    if (!o) {
-        perror("minipy");
-        exit(2);
-    }
+    FloatObject *o = object_malloc(sizeof *o);
     object_made(&o->base, &Float_Type);
     o->value = value;
     if (object_hook)

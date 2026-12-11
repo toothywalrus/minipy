@@ -54,11 +54,7 @@ static void hook(GCStepKind kind, Object *op, GCHead *unreachable, int64_t n)
 /* As CPython's _PyObject_GC_Link(): one more container allocated. */
 Object *gc_alloc(size_t size)
 {
-    GCHead *g = malloc(sizeof *g + size);
-    if (!g) {
-        perror("minipy");
-        exit(2);
-    }
+    GCHead *g = object_malloc(sizeof *g + size);
     *g = (GCHead){ 0 };
     GCGeneration *gen0 = &gc_generations[0];
     gen0->count++;
@@ -72,7 +68,7 @@ void gc_free(Object *o)
 {
     if (gc_generations[0].count > 0)
         gc_generations[0].count--;
-    free(AS_GC(o));
+    object_free(AS_GC(o));
 }
 
 bool is_gc(const Object *o)

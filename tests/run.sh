@@ -43,8 +43,9 @@
 # `minipy --trace-dict examples/NAME.py`, NAME.names.json that of
 # `minipy --trace-names examples/NAME.py`, NAME.gc.json that of
 # `minipy --trace-gc examples/NAME.py`, NAME.collect.json that of
-# `minipy --trace-collect examples/NAME.py`, and NAME.gens.json that of
-# `minipy --trace-gens examples/NAME.py`.
+# `minipy --trace-collect examples/NAME.py`, NAME.gens.json that of
+# `minipy --trace-gens examples/NAME.py`, and NAME.pool.json that of
+# `minipy --trace-pool examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -129,6 +130,13 @@ for t in tests/traces/*.json; do
         *.gc) mode=--trace-gc; name=${name%.gc} ;;
         *.collect) mode=--trace-collect; name=${name%.collect} ;;
         *.gens) mode=--trace-gens; name=${name%.gens} ;;
+        *.pool)
+            # The trace is the release build's, with the pools: the debug
+            # build's objects carry three more header fields and land in
+            # other size classes, and MINIPY_MALLOC=malloc has no pools.
+            case $MINIPY in *-debug) continue ;; esac
+            [ "$MINIPY_MALLOC" = malloc ] && continue
+            mode=--trace-pool; name=${name%.pool} ;;
         *) mode=--trace ;;
     esac
     "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null

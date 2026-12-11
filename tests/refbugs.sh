@@ -6,8 +6,12 @@
 #                held, 3, and the three ints left alive
 #   leak-asan    (AddressSanitizer) prints leak-asan.out: the plain counts,
 #                and nothing from ASan, which looks for no leaks on macOS
-#   uaf-asan     stops with ASan's heap-use-after-free report, its read in
-#                decref() called from dict_dealloc(), the free in int_dealloc()
+#   uaf-asan     with MINIPY_MALLOC=malloc, stops with ASan's
+#                heap-use-after-free report, its read in decref() called
+#                from dict_dealloc(), the free in int_dealloc(); with the
+#                pools, with a use-after-poison report of the same read, the
+#                freed block being poisoned by obmalloc.c, with no free to
+#                show
 #
 #   sh tests/refbugs.sh
 tmp=$(mktemp -d)
@@ -28,7 +32,7 @@ for b in leak-debug leak-asan; do
 done
 
 # abort_on_error=0: exit with status 1, not abort(), which the shell reports
-ASAN_OPTIONS=abort_on_error=0 tests/refbugs/uaf-asan > "$tmp/out" 2> "$tmp/err"
+ASAN_OPTIONS=abort_on_error=0 MINIPY_MALLOC=malloc tests/refbugs/uaf-asan > "$tmp/out" 2> "$tmp/err"
 status=$?
 if [ "$status" -ne 0 ] &&
    grep -q "ERROR: AddressSanitizer: heap-use-after-free" "$tmp/err" &&
@@ -36,7 +40,18 @@ if [ "$status" -ne 0 ] &&
    sed -n '/^freed by/,/^$/p' "$tmp/err" | grep -q " in int_dealloc "; then
     ok
 else
-    bad "uaf-asan: exit status $status, and no use-after-free report of the expected shape"
+    bad "uaf-asan (malloc): exit status $status, and no use-after-free report of the expected shape"
+    head -12 "$tmp/err"
+fi
+
+ASAN_OPTIONS=abort_on_error=0 tests/refbugs/uaf-asan > "$tmp/out" 2> "$tmp/err"
+status=$?
+if [ "$status" -ne 0 ] &&
+   grep -q "ERROR: AddressSanitizer: use-after-poison" "$tmp/err" &&
+   sed -n '/^READ/,/^$/p' "$tmp/err" | grep -q " in dict_dealloc "; then
+    ok
+else
+    bad "uaf-asan (pools): exit status $status, and no use-after-poison report of the expected shape"
     head -12 "$tmp/err"
 fi
 

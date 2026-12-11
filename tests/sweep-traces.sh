@@ -14,7 +14,7 @@ runs=0 bad=0
 for f in tests/run/*.py tests/cycles/*.py examples/*.py; do
     grep -q '^# not swept' "$f" && continue
     for m in --trace-eval --trace-heap --trace-ops --trace-int --trace-str --trace-list \
-             --trace-dict --trace-names --trace-gc --trace-collect --trace-gens; do
+             --trace-dict --trace-names --trace-gc --trace-collect --trace-gens --trace-pool; do
         runs=$((runs + 1))
         "$MINIPY" "$m" "$f" > "$tmp/out" 2> "$tmp/err"
         st=$?

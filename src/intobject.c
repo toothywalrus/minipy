@@ -64,7 +64,7 @@ static void int_dealloc(Object *self)
     if (object_hook)
         object_hook(self, false);
     object_freed(self);
-    free(self);
+    object_free(self);
 }
 
 /* The small ints, -5 to 1024, made once when minipy starts and shared by
@@ -102,11 +102,7 @@ bool int_is_small(const Object *o)
 static IntObject *int_alloc(int64_t n)
 {
     size_t room = (size_t)(n > 0 ? n : 1);
-    IntObject *o = malloc(offsetof(IntObject, digits) + room * sizeof(digit));
-    if (!o) {
-        perror("minipy");
-        exit(2);
-    }
+    IntObject *o = object_malloc(offsetof(IntObject, digits) + room * sizeof(digit));
     o->size = n;
     o->digits[0] = 0;
     return o;
@@ -130,7 +126,7 @@ static Object *finish(IntObject *z)
     if (z->size >= -1 && z->size <= 1) {
         int64_t v = z->size * (int64_t)z->digits[0];
         if (is_small(v)) {
-            free(z);
+            object_free(z);
             return small_int(v);
         }
     }
