@@ -23,6 +23,7 @@ typedef struct {
     bool drawn_freed;
     bool was_unreachable;       /* in the unreachable list in the last frame */
     int64_t gc_refs;            /* in the last frame; -1: not shown */
+    int64_t outside;            /* gc_refs as subtract_refs() left it */
 } CObj;
 
 typedef struct {

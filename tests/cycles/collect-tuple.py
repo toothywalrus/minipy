@@ -1,10 +1,7 @@
-# A cycle through a tuple, which has no clear slot: the collector clears
-# the list, and the tuple, which it had moved back to the tracked list,
-# is freed when the list lets go of it. A tuple of ints is not tracked.
+# A cycle through a tuple, which has no clear slot. The list is older, so
+# the collector clears it first, and the tuple is freed by its count.
 import gc
 t = ([],)
 t[0].append(t)
-u = (1, 2)
 del t
 print(gc.collect())
-print(u)

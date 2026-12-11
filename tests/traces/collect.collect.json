@@ -55,7 +55,7 @@
   {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0", "c": "new"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
   {"id": "h6", "title": "list #6", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]}]},
  {"label": "unreachable", "items": []}]},
-{"caption": "move_unreachable() comes to the variables' dict: gc_refs 1, so something outside the containers refers to it, and it is reachable. So is everything it refers to. list #3's gc_refs 0 → 1. ",
+{"caption": "move_unreachable() comes to the variables' dict: gc_refs 1, a reference from outside the containers, so it is reachable, and so is everything it refers to. list #3's gc_refs 0 → 1. ",
  "rows": [{"label": "tracked", "items": [
   {"id": "h0", "title": "variables (dict)", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
   {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 1"}]},
@@ -71,7 +71,7 @@
   {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]}]},
  {"label": "unreachable", "items": [
   {"id": "h2", "title": "list #2", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 1"}]}]}]},
-{"caption": "move_unreachable() comes to list #3: gc_refs 1, so something outside the containers refers to it, and it is reachable. So is everything it refers to. list #2 goes back from unreachable to the end of the tracked list, with gc_refs 1: the scan will come to it again. ",
+{"caption": "move_unreachable() comes to list #3: gc_refs 1, set when a reachable container was found to refer to it, so it is reachable, and so is everything it refers to. list #2 goes back from unreachable to the end of the tracked list, with gc_refs 1: the scan will come to it again. The tracked list is now: the variables' dict, list #3, list #5, list #6, list #2. ",
  "rows": [{"label": "tracked", "items": [
   {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
   {"id": "h3", "title": "list #3", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h2"}]},
@@ -95,7 +95,7 @@
  {"label": "unreachable", "items": [
   {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
   {"id": "h6", "title": "list #6", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]}]}]},
-{"caption": "move_unreachable() comes to list #2: gc_refs 1, so something outside the containers refers to it, and it is reachable. So is everything it refers to. ",
+{"caption": "move_unreachable() comes to list #2: gc_refs 1, set when a reachable container was found to refer to it, so it is reachable, and so is everything it refers to. ",
  "rows": [{"label": "tracked", "items": [
   {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
   {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h2"}]},

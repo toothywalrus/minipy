@@ -39,6 +39,8 @@ static void on_object(Object *o, bool is_new)
             add_obj(tr, o, made);
         return;
     }
+    if (!o->type->traverse)
+        return;                 /* only containers are drawn */
     for (int i = tr->nobjs; i-- > 0;)
         if (tr->objs[i].o == o && !tr->objs[i].freed) {
             tr->objs[i].freed = true;
@@ -260,8 +262,15 @@ static void changes(CTrace *tr, char *cap, size_t size, bool moves)
     if (nback) {
         names(cap, size, back, nback);
         add(cap, size, " %s back from unreachable to the end of the tracked list, with "
-            "gc_refs 1: the scan will come to %s again. ", nback == 1 ? "goes" : "go",
-            nback == 1 ? "it" : "them");
+            "gc_refs 1: the scan will come to %s again. The tracked list is now: ",
+            nback == 1 ? "goes" : "go", nback == 1 ? "it" : "them");
+        int n = 0;
+        for (GCHead *g = gc_tracked.next; g != &gc_tracked; g = g->next) {
+            char nm[60];
+            name_of(find(tr, FROM_GC(g)), nm, sizeof nm);
+            add(cap, size, "%s%s", n++ ? ", " : "", nm);
+        }
+        add(cap, size, ". ");
     }
 }
 
@@ -320,11 +329,19 @@ static void on_gc(const GCStep *s)
         add(cap, sizeof cap, "subtract_refs() traverses %s, and takes 1 off the gc_refs of "
             "each tracked container it refers to. ", nm);
         changes(tr, cap, sizeof cap, false);
+        for (GCHead *g = gc_tracked.next; g != &gc_tracked; g = g->next)
+            find(tr, FROM_GC(g))->outside = g->gc_refs;
         break;
     case GC_REACHABLE:
-        add(cap, sizeof cap, "move_unreachable() comes to %s: gc_refs %" PRId64 ", so "
-            "something outside the containers refers to it, and it is reachable. So is "
-            "everything it refers to. ", nm, AS_GC(s->op)->gc_refs);
+        if (c->outside > 0)
+            add(cap, sizeof cap, "move_unreachable() comes to %s: gc_refs %" PRId64 ", "
+                "%s from outside the containers, so it is reachable, and so is everything "
+                "it refers to. ", nm, c->outside,
+                c->outside == 1 ? "a reference" : "references");
+        else
+            add(cap, sizeof cap, "move_unreachable() comes to %s: gc_refs 1, set when a "
+                "reachable container was found to refer to it, so it is reachable, and so "
+                "is everything it refers to. ", nm);
         changes(tr, cap, sizeof cap, true);
         break;
     case GC_TENTATIVE:
@@ -350,8 +367,8 @@ static void on_gc(const GCStep *s)
         freed_since(tr, cap, sizeof cap);
         break;
     case GC_KEPT:
-        add(cap, sizeof cap, "%s is still alive, so it goes back to the tracked list. It "
-            "will be freed when the container that refers to it is cleared.", nm);
+        add(cap, sizeof cap, "%s is still alive, so it goes back to the tracked list. "
+            "Clearing another container may yet free it.", nm);
         break;
     case GC_END:
         add(cap, sizeof cap, tr->ending ? "The last collection found %" PRId64 "."
