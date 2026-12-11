@@ -1,36 +1,31 @@
 ---
 title: "Generations"
 date: 2026-12-11
-description: "When CPython starts a collection on its own, and why it looks at the youngest containers most of the time: the count of containers made and not freed, three generations with thresholds of 2000, 10 and 10, survivors moving up, and the rule that keeps full collections rare. minipy's collector gains the same generations, step by step, and a workload measures what they save and what they cost, in minipy and in CPython 3.15."
+description: "When CPython 3.15 starts a collection on its own, and why it mostly looks at the youngest containers: three generations with thresholds of 2000, 10 and 10, survivors moving up, and the rule that keeps full collections rare. minipy gains the same generations, and a workload measures what they save."
 draft: false
 verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
 status: draft
 code: https://github.com/toothywalrus/minipy/tree/lesson-17
 ---
 
-Lesson 16's collector looks at every tracked container each time it
-runs, and it runs only when a program calls `gc.collect()` and once at
-the end. CPython cannot leave it to the program: most programs never
-call `gc.collect()`, and a cycle left behind in a loop would stay until
-the process exits. So CPython starts collections on its own. But a
-program can have millions of containers alive, most of them in use for
-as long as the program runs, and looking at all of them every few
+Lesson 16's collector runs only when a program calls `gc.collect()`,
+and once at the end, and looks at every tracked container each time.
+Most programs never call `gc.collect()`, so CPython starts collections
+on its own. But a program can have millions of containers alive, most
+of them in use until it ends, and looking at all of them every few
 thousand allocations would cost more than the garbage is worth.
 
-The answer is generations. New containers are collected often, and the
+The answer is generations: new containers are collected often, and the
 ones that have survived a few collections rarely, on the bet that a
 container that has lived a while will live a while longer. This lesson
 reads how CPython 3.15 decides when to collect and which generation,
-gives minipy the same three generations, steps through a run with small
-thresholds, and measures what generations save on a workload of
-short-lived containers, in minipy and in CPython.
+gives minipy the same three generations, and measures what they save.
 
-The code is [minipy at tag `lesson-17`](https://github.com/toothywalrus/minipy/tree/lesson-17).
-The collector is `src/gc.c` and `src/gc.h`; `--trace-gens` draws the
+The code is [minipy at tag `lesson-17`](https://github.com/toothywalrus/minipy/tree/lesson-17):
+the collector is `src/gc.c` and `src/gc.h`, `--trace-gens` draws the
 generations and `--gc-stats` counts what the collections did. Every
 terminal output below was recorded from a run of the command shown with
-it. The programs those commands run are shown here when the point is in
-them; the rest are in the repository at the tag, under `tests/` and
+it; the programs not shown are in the repository, under `tests/` and
 `tools/lesson17/`.
 
 ## When CPython collects
@@ -101,12 +96,14 @@ generation 0, then one of generation 1, which resets both counts.
 The collection itself is `gc_collect_main()`. Before it runs the passes
 of lesson 16, it updates the counts and merges the younger generations
 into the one it collects; after the passes, it moves the survivors up
-(@@link cpy Python/gc.c "/* update collection and allocation counters */" "gcstate->long_lived_total = gc_list_size(young);"~+1@@):
+(@@link cpy Python/gc.c "/* update collection and allocation counters */" "        gc_list_merge(young, old);"~+1@@):
 
 ```c
-@@code cpy Python/gc.c "/* update collection and allocation counters */" "gcstate->long_lived_total = gc_list_size(young);"~+1@@```
+@@code cpy Python/gc.c "/* update collection and allocation counters */" "        gc_list_merge(young, old);"~+1@@```
 
-`deduce_unreachable()` is lesson 16's `update_refs()`,
+A full collection has no older generation to move to, and records
+instead how many containers survived it, in `long_lived_total`, which
+comes back below. `deduce_unreachable()` is lesson 16's `update_refs()`,
 `subtract_refs()` and `move_unreachable()`, run on `young`, the list
 being collected. Nothing else changes in the passes. A container in an
 older generation is not in `young`, so its references are never
@@ -131,18 +128,15 @@ the interpreter had already collected generation 0 three times while it
 started, as generation 1's count of 3 at the start says; after that the
 pattern is eleven and one.
 
-No collection of generation 2 ran, though generation 2 has a threshold
-of 10 like generation 1. A full collection looks at every container the
-program has, and a program that keeps making containers it keeps, as
-this one does, would make each full collection longer than the last.
-So `gc_select_generation()` skips generation 2 unless the containers
-that have reached it since the last full collection
-(`long_lived_pending`) are at least a quarter of those that survived
-that one (`long_lived_total`): each full collection costs more as the
-heap grows, and they come further apart
+No collection of generation 2 ran: its count reached only 4. Had it
+passed 10, one more rule would apply. A full collection looks at every
+container, and in a program that keeps what it makes, as this one does,
+each would be longer than the last. So `gc_select_generation()` skips
+generation 2 unless the containers that have reached it since the last
+full collection (`long_lived_pending`) are at least a quarter of those
+that survived that one (`long_lived_total`)
 (@@link cpy Python/gc.c "gc_select_generation(GCState *gcstate)"~-1 "    return -1;"~+1@@,
-with the history in its comment). Here generation 2's count never got
-past 10 in the first place: four collections of generation 1.
+with the history in its comment).
 
 ## minipy's generations
 
@@ -205,23 +199,15 @@ where the survivors went. A container drawn with a box around it has
 just moved; a struck-through one has just been freed.
 {{< /steps >}}
 
-`keep = [[1], [2]]` makes three lists, and generation 0's count goes
-from 1, the variables' dict, to 4, above the threshold of 3. The
-collection runs before the next line. Nothing is garbage, and all four
-containers move up to generation 1, whose count becomes 1.
-
-Lines 7 to 13 leave two cycles. The list `a` holds itself and loses its
-name at line 9; the ring of `b` and `c` still has its names when `d =
-{}` takes the count to 4 again. The second collection of generation 0
-finds list #9 and frees it, and moves the ring up to generation 1 with
-the dict, since the variables still refer to all three.
-
-`del b, c` then makes the ring garbage, but it is in generation 1 now,
-and a collection of generation 0 would not look at it. Four more lists
-take the count past 3 once more, and this time generation 1's count, 2,
-is above its threshold of 1, so the third collection is of generation 1.
-Generation 0 is merged into it, the passes look at eleven containers,
-the ring is found, and everything else moves up to generation 2.
+`keep = [[1], [2]]` takes generation 0's count from 1, the variables'
+dict, to 4, and the first collection, before the next line, moves all
+four containers up to generation 1. The second collection of generation
+0 frees list #9, which holds itself, and moves the ring of `b` and `c`
+up too, since the names still refer to it. `del b, c` then makes the
+ring garbage, but in generation 1, where a collection of generation 0
+does not look. The third collection is of generation 1, since its count,
+2, is above its threshold of 1: generation 0 is merged into it, the
+passes look at eleven containers, and the ring is found.
 
 The ring waited in generation 1 from line 14 until the collection
 before line 19. That is the price of generations: garbage that was
@@ -229,18 +215,18 @@ alive at a young collection waits for an older one.
 
 ## References from old to young
 
-That waiting is not limited to `gc.collect()` called with a generation,
-but the calls make it easy to see. `tests/cycles/gens-old.py` makes a
-list that holds itself, lets a collection of generation 0 move it up,
-then lets go of it:
+`gc.collect()` with a generation shows the waiting without thresholds.
+`tests/cycles/gens-old.py` makes a list that holds itself, lets a
+collection of generation 0 move it up, then lets go of it:
 
 ```python
 @@file tests/cycles/gens-old.py@@```
 
 ```text
-@@rec old.txt@@```
+@@rec old.txt 1 1@@```
 
-minipy and CPython agree line for line. `gc.collect(0)` on line 9 finds
+`python3 tests/cycles/gens-old.py` prints the same ten lines (the
+recorder's transcript has both runs). `gc.collect(0)` on line 9 finds
 nothing, since `a` still names the list, and the count of generation 1
 becomes 1. After `del a`, a collection of generation 0 finds nothing
 again: the list is in generation 1, and only `gc.collect(1)` finds it.
@@ -267,15 +253,12 @@ the tuple is freed by its count.
 ```python
 @@file ex/churn.py@@```
 
-`ex/churn-full.py` is the same program without generations: it turns
-the automatic collections off with `gc.disable()` and asks for a full
-collection itself, every 2,000 kept lists in the first loop and every
-1,000 rings in the second, about as often as generation 0's threshold
+`ex/churn-full.py` is the same program without generations: it calls
+`gc.disable()` and asks for a full collection itself, every 2,000 kept
+lists and every 1,000 rings, about as often as generation 0's threshold
 starts one in `churn.py`. `--gc-stats` prints, for each generation, the
-collections of it that ran, the containers they examined, and how many
-they found unreachable, as CPython's `gc.get_stats()` reports
-`collections`, `candidates` and `collected`. `/usr/bin/time -p` adds
-the time:
+collections, the containers they examined and those found unreachable,
+CPython's `collections`, `candidates` and `collected`:
 
 ```text
 @@rec churn.txt@@```
@@ -319,17 +302,15 @@ programs above use, with CPython's arguments and errors:
 `gc.set_threshold()`, `gc.enable()`, `gc.disable()` and
 `gc.isenabled()`. There are still no module objects, so the evaluator
 recognizes each call by its shape. `tests/run/gc-functions.py` runs
-them all, and prints the same in CPython:
+them all, and CPython prints the same twelve lines:
 
 ```text
-@@rec functions.txt@@```
+@@rec functions.txt 1 1@@```
 
-Right after a full collection, the
-counts are `(0, 0, 0)`; a collection of generation 0 adds 1 to
+Right after a full collection the counts are `(0, 0, 0)`; a collection of generation 0 adds 1 to
 generation 1's count, and one of generation 1 adds 1 to generation 2's.
-A program with errors stops as CPython does, except that minipy checks
-the number of arguments and the function's name before the program
-runs:
+Errors stop the program as in CPython, but minipy checks the number of
+arguments and the function's name before the program runs:
 
 ```text
 @@rec errors.txt@@```
@@ -363,7 +344,7 @@ production, and 3.15 has it too
 @@link cpy Misc/NEWS.d/3.15.0b1.rst "Forward-port the generational cycle garbage collector" +2@@).
 The `gc` documentation records the round trip in `set_threshold()`:
 *threshold2* was ignored from 3.14 and restored in 3.14.5
-(@@link cpy Doc/library/gc.rst ".. versionchanged:: 3.14" +4@@).
+(@@link cpy Doc/library/gc.rst "      *threshold2* is ignored"~-2 +5@@).
 
 The free-threaded build has the fields of a young and two old
 generations, with the same thresholds, but its collector is not
@@ -378,40 +359,35 @@ Everything in this lesson about CPython is the default build.
 ```text
 @@rec tests.txt@@```
 
-The tests went from 320 to 335: `examples/gens.py`'s `--trace-gens`
-output, two programs in `tests/cycles/` (`gens-old.py` and
-`gens-auto.py`), and six in `tests/run/` (`gc-functions.py` and five
-that must fail), each of those counted twice, for its output and for
-its `--refs` report. The expected output of two old error programs and
-of `examples/collect.py`'s `--trace-collect`, whose rows are now
-labelled with the generation collected, changed with them.
-`make compare-run` runs 124 programs: 109 with CPython's output and 15
-that differ on purpose, among them `gens-auto.py` and two of the new
-error programs. `make check` runs everything again under
+The tests went from 320 to 335: the `--trace-gens` output of
+`examples/gens.py`, `gens-old.py` and `gens-auto.py` in `tests/cycles/`,
+and six programs in `tests/run/`, which count twice, run plainly and
+with `--refs`: `gc-functions.py` and five that must fail. Two old error
+messages and the `--trace-collect` rows, now labelled with the
+generation, changed. Of the 124 programs `make compare-run` runs, 15
+differ from CPython on purpose, `gens-auto.py` and two new error
+programs among them. `make check` runs the tests again under
 AddressSanitizer and with the debug build, and `make sweep` runs every
-program through every trace mode, `--trace-gens` included, under
-AddressSanitizer. The fuzzers of the earlier lessons were not run
-again for this tag: neither the parser nor the objects changed.
+example through every trace mode. The earlier lessons' fuzzers were not
+run again: neither the parser nor the objects changed.
 
 ## Where minipy differs
 
-- **Between statements, not instructions.** minipy collects before the
-  next statement; CPython at the next instruction that checks the eval
-  breaker, which can be in the middle of a statement.
-- **The gc module is seven functions**, recognized by their shape. A
-  collection runs no finalizers and clears no weak references, since
-  minipy has neither.
-- **No `gc.freeze()`, `gc.get_objects()`, callbacks or
-  `gc.get_stats()`;** `--gc-stats` prints what `gc.get_stats()` would,
-  less `uncollectable` and `duration`.
-- **No free lists.** Every minipy container is allocated and freed
-  through `gc_alloc()` and `gc_free()`, so its counts follow the program
-  exactly; CPython's also follow its own work and its free lists.
+- **Between statements, not instructions.** CPython collects at the
+  next instruction that checks the eval breaker, which can be in the
+  middle of a statement.
+- **Seven gc functions**, recognized by their shape: no `gc.freeze()`,
+  `gc.get_objects()`, callbacks or `gc.get_stats()`, for which
+  `--gc-stats` stands in. A collection runs no finalizers and clears no
+  weak references, since minipy has neither.
+- **No free lists.** minipy's counts follow the program's containers
+  exactly; CPython's also follow its own and its free lists.
 
 ## Try it yourself
 
 1. Predict what this program prints, in minipy and in CPython:
 
+   ```python
 @@file ex/ex1.py 3@@   ```
 
    {{< answer >}}
@@ -442,6 +418,7 @@ again for this tag: neither the parser nor the objects changed.
 3. Here an old container is garbage and refers to a young one. What do
    the two collections return, and why?
 
+   ```python
 @@file ex/ex3.py 3@@   ```
 
    {{< answer >}}
@@ -474,8 +451,9 @@ CPython v3.15.2:
 - @@link cpy Python/ceval_gil.c "/* GC scheduled to run */" +7@@ `_Py_HandlePending` runs it; @@link cpy Python/bytecodes.c "        macro(JUMP_BACKWARD) =" +4@@ and @@link cpy Python/bytecodes.c "        macro(RESUME) =" +4@@ where the eval breaker is checked
 - @@link cpy Include/internal/pycore_interp_structs.h "#define GC_GENERATION_INIT"~-1 +16@@ the thresholds, and @@link cpy Include/internal/pycore_interp_structs.h "struct gc_generation {" +5@@ `struct gc_generation`
 - @@link cpy Python/gc.c "gc_select_generation(GCState *gcstate)"~-1 "    return -1;"~+1@@ `gc_select_generation`, with the rule for full collections
-- @@link cpy Python/gc.c "/* update collection and allocation counters */" "gcstate->long_lived_total = gc_list_size(young);"~+1@@ `gc_collect_main`: counts, merging, promotion
-- @@link cpy Objects/listobject.c "PyListObject *op = _Py_FREELIST_POP(PyListObject, lists);" +6@@ the list free list
+- @@link cpy Python/gc.c "/* update collection and allocation counters */" "        gc_list_merge(young, old);"~+1@@ `gc_collect_main`: counts, merging, promotion
+- @@link cpy Objects/listobject.c "PyListObject *op = _Py_FREELIST_POP(PyListObject, lists);" +6@@ the list free list, and @@link cpy Include/internal/pycore_freelist_state.h "#  define Py_lists_MAXFREELIST 80" +0@@ its size
+- @@link cpy Misc/NEWS.d/3.15.0b1.rst "Forward-port the generational cycle garbage collector" +2@@ the generational collector restored
 - @@link cpy Doc/library/gc.rst ".. function:: get_stats()" +26@@ `gc.get_stats()`, and @@link cpy Doc/library/gc.rst ".. function:: set_threshold(threshold0, [threshold1, [threshold2]])" +26@@ `gc.set_threshold()`
 - @@link cpy Doc/library/gc.rst ".. data:: callbacks" +30@@ `gc.callbacks`
 - @@link cpy InternalDocs/garbage_collector.md "Optimization: generations" "is above a given value (hardwired to 25%)."~+12@@ the design notes on generations, and @@link cpy InternalDocs/garbage_collector.md "The default build implementation is a generational collector." +8@@ the free-threaded build
