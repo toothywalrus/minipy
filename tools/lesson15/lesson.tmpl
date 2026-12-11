@@ -1,0 +1,434 @@
+---
+title: "What reference counting cannot free"
+description: "A list that contains itself, two lists that point at each other, a dict that reaches itself through a tuple: once the last variable is gone, every object in such a cycle still has a count above 0, so nothing frees it. A trace mode that draws minipy's containers and names the ones no variable reaches, the same programs in CPython with its collector switched off, the cycles ordinary Python code makes, and the ways to break one by hand."
+date: 2026-12-10
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-15
+---
+
+Lessons 13 and 14 were about keeping every reference count right: one
+`incref()` for each reference taken, one `decref()` for each given back,
+and an object freed the moment its count reaches 0. This lesson is about
+a program in which every count is right and objects are still never
+freed.
+
+The reason is a reference cycle: objects that refer to each other in a
+ring. Each object in the ring is counted by the one before it, so when
+the program lets go of the whole ring, every count is still at least 1.
+No `decref()` ever brings one of them to 0, and none is freed. The
+program cannot reach them any more, but reference counting cannot tell.
+
+We make such cycles in minipy, draw them with a new trace mode, and
+count what they leave behind. Then we run the same programs in CPython
+with its cycle collector switched off and see the same thing, look at
+the cycles that ordinary Python code makes without trying, and break a
+few by hand. Lesson 16 adds the collector.
+
+The code is [minipy at tag `lesson-15`](https://github.com/toothywalrus/minipy/tree/lesson-15).
+The new trace mode is `--trace-gc`, in `src/gtrace.c`, and the programs
+that make cycles are in `tests/cycles/`. The interpreter runs programs
+exactly as it did at lesson 14. Every terminal output below was recorded from a run of
+the command shown with it, and every program the commands run is shown
+in full.
+
+## A cycle, step by step
+
+`examples/cycle.py` makes two lists that refer to each other, a third
+that holds one of them, and then lets go of all three names:
+
+```python
+@@file examples/cycle.py@@```
+
+`minipy --trace-gc` runs a program and draws a frame after each
+top-level statement: the variables that refer to a list, tuple or dict,
+and every list, tuple and dict that is alive, with its count and its
+items. An item that is itself a container is drawn as an arrow to it,
+any other item as its value. The objects are numbered in the order they
+were made, ints included, which is why the first list is #2: the int 1
+inside it was made first. The last frame comes after minipy has let go
+of the variables, as it does at the end of every run.
+
+{{< steps src="trace.json" widget="pyc-heap" alt="minipy's containers, frame by frame through examples/cycle.py: list #2 made with the item 1; list #3 holding a pointer to list #2; list #2 getting a pointer back to list #3; list #4 also pointing at list #2, whose count is now 3; del a, b leaving c as the only variable and the counts at 2 and 1; c = None freeing list #4 and leaving lists #2 and #3 with a count of 1 each, pointing at each other with no variable pointing at either; and the end of the program, where they are still there." >}}
+
+Up to line 5 the counts follow the rule from lesson 13: list #2 is
+referred to by `a`, by list #3 and by list #4, and its count is 3. Line
+6 deletes two variables, and each deletion is a `decref()`: list #2
+goes down to 2, list #3 to 1. Neither reaches 0, because each is still
+held by the other, and list #2 also by list #4.
+
+Line 7 is where the cycle shows. `c = None` takes the last reference to
+list #4, which is freed, and freeing it gives back its reference to list
+#2, which goes down to 1. Now no variable leads to list #2 or list #3.
+Each has a count of 1, and that one reference comes from the other list.
+Nothing the program does from here on can reach them, so nothing can
+ever call the `decref()` that would bring one to 0. The trace's caption
+says so, and the last frame shows that the end of the program changes
+nothing: minipy lets go of its variables, and there is none left that
+leads to the two lists.
+
+The `--refs` report from lesson 13 counts them:
+
+```text
+@@rec cycle.txt@@```
+
+Three objects: the two lists and the int 1, which list #2 still holds.
+The int is not part of the cycle, since an int refers to nothing, but it
+is kept alive by an object that is.
+
+## Why the counts cannot see it
+
+A reference count says how many references point at an object. It does
+not say where they come from. When `decref()` takes one of them away, it
+looks at one number, sees that it is not 0 yet, and returns. That is
+the whole of reference counting: each object is freed by the
+`decref()` that takes its last reference, and the work is spread over
+the program, a little at each assignment and deletion, with no pause to
+look at the heap as a whole.
+
+To see that lists #2 and #3 are garbage, you would need to know that
+every reference to each of them comes from the other. That is a fact
+about the pair, not about either list, and no single count holds it.
+The trace finds it by looking at every container and every variable at
+once, which is exactly the kind of work reference counting is designed
+to avoid.
+
+Only an object that holds references can be part of a cycle. An int, a
+float or a str refers to nothing, so it can be held by a cycle, as the
+int 1 is, but it can never close one. In minipy that leaves lists,
+tuples and dicts. A tuple is built from items that already exist, and
+cannot be changed afterwards, so a cycle made only of tuples cannot be
+built from Python code; a cycle can go through a tuple, but it needs a
+list or a dict somewhere in the ring to close it. The exercises at the
+end try both.
+
+## More cycles
+
+`tests/cycles/` holds five programs. The first makes a list that
+contains itself, the shortest cycle there is:
+
+```python
+@@file tests/cycles/self-list.py@@```
+
+The second is the pair of lists from the figure, without the third
+list:
+
+```python
+@@file tests/cycles/two-lists.py@@```
+
+The third makes a dict that holds itself, and a longer ring through a
+tuple and a list:
+
+```python
+@@file tests/cycles/dict-tuple.py@@```
+
+The fourth leaves a thousand cycles behind:
+
+```python
+@@file tests/cycles/loop.py@@```
+
+Each time round the loop, `a = []` binds the name to a new list and
+gives back the reference to the old one. The old list still holds
+itself, so its count goes from 2 to 1, not to 0.
+
+The fifth breaks its cycle before letting go of it:
+
+```python
+@@file tests/cycles/broken.py@@```
+
+Here is what `--refs` says about each:
+
+```text
+@@rec refs.txt@@```
+
+The list that contains itself leaves three objects: the list and its
+ints 1 and 2. The pair leaves its two lists and the int 1. The loop
+leaves exactly its thousand lists: they are empty but for themselves.
+And the broken cycle leaves nothing, since `a.pop()` took the list's
+reference to itself out before `del a` took the last one.
+
+The dict program leaves six. The debug build from lesson 14 lists them,
+with the number each was given when it was made:
+
+```text
+@@rec alive.txt@@```
+
+Three of the six are containers: the dict, the list and the tuple, which
+make the ring. The other three, the strs `'me'` and `'t'` and the int 5,
+are there only because the ring holds them, as keys of the dict and an
+item of the tuple. The total of references is 7: one each for the
+list, the tuple, the int and the two strs, and 2 for the dict, which is
+held by the list and by its own entry `'me'`. Every one of those 7
+references comes from an object in the ring.
+
+## The same programs in CPython
+
+CPython counts references the same way, so it leaves the same cycles
+behind, and then it has a second mechanism, the cycle collector, to find
+them. With the collector switched off, CPython behaves the way minipy
+does. `tools/lesson15/cpy/after.py` runs a program that way, deletes its
+variables, as minipy does at the end, and then runs the collector once
+by hand:
+
+```python
+@@file cpy/after.py@@```
+
+`gc.collect()` returns how many unreachable objects it found (the sum of
+those it freed and those it could not, the documentation says). Here
+are the five programs:
+
+```text
+@@rec after.txt@@```
+
+The cycles are the same: none for the broken one, a thousand for the
+loop. The numbers differ from minipy's for the other three because
+CPython's collector only looks at containers. For the list that holds
+itself it finds the list, not the ints 1 and 2; for the dict program
+it finds the dict, the list and the tuple, the three containers in
+minipy's list above. The ints and strs a cycle holds are not the
+collector's business: once it frees the containers, their counts take
+care of the rest. Why the collector can skip them, and how it knows
+which objects to look at, is the subject of lesson 16.
+
+A closer look at the first program, with two functions from the `gc` and
+`sys` modules:
+
+```python
+@@file cpy/selfref.py@@```
+
+```text
+@@rec selfref.txt@@```
+
+`sys.getrefcount()` says 3: the variable `a`, the list's own reference
+to itself, and the argument of the call, which the documentation warns
+is always counted. `gc.get_referrers()` lists the objects that refer to
+the list: a dict, which is the module's variables (CPython keeps them
+in a dict, as minipy does), and a list, the list itself. After `del a`,
+`gc.collect()` finds one object, and since `DEBUG_SAVEALL` tells the
+collector to keep what it finds in `gc.garbage` rather than free it, we
+can print it: the list, with its contents. CPython's own design notes
+for the collector, `InternalDocs/garbage_collector.md`, start from the
+same example.
+
+## Cycles in ordinary programs
+
+A list appended to itself is easy to avoid. The cycles that matter in
+practice are the ones a program makes without anyone deciding to. Here
+is one of the best known:
+
+```python
+@@file cpy/exc.py@@```
+
+```text
+@@rec exc.txt@@```
+
+When `keeps()` returns, the collector finds four objects: the exception,
+its traceback, the function's frame and the list `items`. The exception
+refers to its traceback (its `__traceback__`), the traceback refers to
+the frame the error happened in, and the frame holds the function's
+local variables, which include `err`, the exception: a ring of three,
+with everything the frame held, here the list, hanging off it. Without
+the collector, all of it would stay in memory. A large local, a buffer
+or a parsed file, would stay with it.
+
+`drops()` leaves nothing. The exception is bound to `e` there too, but
+`e` is unbound at the end of the `except` clause, and nothing else in
+the frame refers to the exception. The language reference says why: it
+describes an `except E as N:` clause as if its body ran in a `try`
+with `del N` in the `finally`, because of exactly this cycle through
+the traceback and the frame. The compiler does it. Here is the
+module-level version of the clause:
+
+```python
+@@file cpy/except.py@@```
+
+and the instructions that touch `e`, from `dis`:
+
+```text
+@@rec except.txt@@```
+
+The first instruction stores the exception in `e`. The two pairs after
+it store `None` in `e` and then delete it: the first on the normal way
+out of the clause, the second on the way out with an exception, the
+`finally` part of the translation (a body of `pass` cannot raise, but
+the compiler emits it all the same).
+
+Other cycles are in every program and do no harm, because they live as
+long as the program does:
+
+```python
+@@file cpy/module.py@@```
+
+```text
+@@rec module.txt@@```
+
+A function refers to its module's variables, its `__globals__`, and the
+module's variables refer to the function. A class's `__mro__`, the
+order in which its attributes are looked up, starts with the class
+itself. These cycles become garbage only when a module or a class is thrown away,
+which most programs never do.
+
+## Breaking a cycle by hand
+
+Without a collector, the way out is to break the cycle before letting go
+of it, as `broken.py` does with `pop()`. Breaking it takes one link:
+once any one reference in the ring is gone, the counts can do the rest.
+When the last name goes, the object whose reference was removed reaches
+0, its deallocation gives back its references, and the rest of the ring
+follows, one `decref()` at a time. The second exercise breaks the
+two-list cycle that way.
+
+Removing a link by hand works when the program knows when it is done
+with the objects. When it does not, the usual answer is a weak
+reference: a reference that lets you reach an object without adding to
+its count. If a child points back at its parent through a weak
+reference, the parent and child do not form a cycle, and the parent is
+freed by counting alone when the last strong reference goes:
+
+```python
+@@file cpy/weak.py@@```
+
+```text
+@@rec weak.txt@@```
+
+The parent's count is 2, the variable and the argument of
+`getrefcount()`: the child's weak reference is not counted. After
+`del parent`, the parent is freed at once, the weak reference returns
+`None`, and the collector has nothing to find. The last line shows a
+limit: a plain list, like a dict, cannot be the target of a weak
+reference, while an instance of a class can. minipy has no weak
+references.
+
+## How the trace finds them
+
+`--trace-gc` knows which containers are unreachable because it can see
+where the program starts from: the variables. minipy has no other way
+to hold an object between statements, so the trace marks every
+container a variable refers to, then every container those refer to,
+and so on, and anything left unmarked is garbage. The walk is in
+@@link minipy src/gtrace.c "int *from = calloc" "    while (sp > 0) {"~+10@@:
+
+```c
+@@code minipy src/gtrace.c "int *from = calloc" "    while (sp > 0) {"~+10@@```
+
+The first loop counts, for each container, how many references to it
+come from containers. The caption compares that number with the count:
+when the two are equal, as they are for both lists at the end, every
+reference to the object comes from another container. The second and third loops are the marking:
+first the containers the variables name, then whatever is reachable
+from them, with an explicit stack instead of recursion.
+
+A collector inside CPython cannot work this way, because it cannot list
+where a program's references start. They are in the frames of running
+functions, but also in C variables: in the interpreter's own C code, in
+extension modules, in any C function that is part way through using an
+object. CPython has no list of those. What it does have is every
+object's count, and the first loop above points at the trick: an object
+whose count is larger than the references to it from other containers
+must be referred to from somewhere else, so it is reachable. Lesson 16
+builds a collector on that idea.
+
+## How it was tested
+
+```text
+@@rec tests.txt@@```
+
+The tests went from 298 at lesson 14 to 304: the five programs in
+`tests/cycles/` and the expected `--trace-gc` output for
+`examples/cycle.py`. `tests/run.sh` runs each cycle program with
+`--refs` and compares its output and the last line of its report with
+the recorded ones, so the tests pin the leaks shown above in place: a
+change that freed one object more or one fewer would fail. `make check`
+runs the tests again under AddressSanitizer and with the debug build,
+then the planted bugs of lesson 14. `make compare-run` now runs the
+cycle programs through CPython too, 107 programs in all, and they print
+the same. `make sweep` runs every program in `tests/run`,
+`tests/cycles` and `examples` through each trace mode, `--trace-gc`
+included, under AddressSanitizer: a crash or a trace that is not valid
+JSON would fail it.
+
+## Where minipy differs
+
+- **No collector.** CPython has one, switched on by default; every run
+  above switched it off with `gc.disable()` to show what counting alone
+  does. In minipy, at this tag, a cycle stays until the process ends.
+- **What is counted.** minipy's `--refs` counts every object left,
+  ints and strs included; `gc.collect()` counts the containers it
+  finds.
+- **No weak references, exceptions or functions.** The cycles in the
+  CPython examples above, through a traceback, a frame or a module's
+  functions, cannot happen in minipy yet.
+
+## Try it yourself
+
+1. Predict what `--refs` reports for this program, and what CPython's
+   `gc.collect()` finds after it:
+
+   ```python
+@@file ex/ex1.py 3@@   ```
+
+   {{< answer >}}
+   The tuple holds the list and the list holds the tuple, so they form a
+   ring; the tuple, built first, could not hold itself, but the list
+   closes it. Two objects are left, and CPython finds the same two:
+
+   ```text
+@@rec ex1.txt 3@@   ```
+   {{< /answer >}}
+
+2. Change `tests/cycles/two-lists.py` so that `--refs` reports no object
+   alive, without changing its output or removing `del a, b`.
+
+   {{< answer >}}
+   Remove one link of the ring before letting go of it. `b.pop()` takes
+   `a` out of `b`; after that `b` holds nothing and `a` holds `b`. `del a`
+   brings `a` to 0, and its deallocation gives back its reference to `b`,
+   which then reaches 0 when `b`'s name goes:
+
+   ```python
+@@file ex/ex2.py 3@@   ```
+
+   ```text
+@@rec ex2.txt 3@@   ```
+   {{< /answer >}}
+
+3. Try to make a cycle of tuples only. Does this program make one?
+
+   ```python
+@@file ex/ex3.py 3@@   ```
+
+   {{< answer >}}
+   No. Each tuple is built from objects that exist already, and is never
+   changed afterwards, so it can only point at older tuples: the arrows
+   all point back in time, and a ring would need one pointing forward.
+   Everything is freed:
+
+   ```text
+@@rec ex3.txt 3@@   ```
+
+   C code can do it, since it can fill a tuple's slot after making the
+   tuple, and CPython's collector has to deal with that; but from
+   Python, a cycle through a tuple needs a list, a dict or another
+   mutable object in it.
+   {{< /answer >}}
+
+## Sources
+
+minipy, tag [`lesson-15`](https://github.com/toothywalrus/minipy/tree/lesson-15):
+`src/gtrace.c` (`--trace-gc`), `examples/cycle.py`, `tests/cycles/`,
+`tests/run.sh`. Built with `cc` (Apple clang 21.0.0) on macOS; the
+outputs above were recorded with that build and Python 3.15.2
+(`python3`). The CPython scripts are in
+[`tools/lesson15/cpy/`](https://github.com/toothywalrus/minipy/tree/main/tools/lesson15/cpy),
+and `tools/record_lesson15.sh` records every output on this page.
+
+CPython v3.15.2:
+
+- [Doc/library/gc.rst#L38-L43](https://github.com/python/cpython/blob/v3.15.2/Doc/library/gc.rst#L38-L43) `gc.collect()` and what it returns
+- [Doc/library/gc.rst#L163-L168](https://github.com/python/cpython/blob/v3.15.2/Doc/library/gc.rst#L163-L168) `gc.get_referrers()`
+- [Doc/library/gc.rst#L364-L367](https://github.com/python/cpython/blob/v3.15.2/Doc/library/gc.rst#L364-L367) `gc.DEBUG_SAVEALL`
+- [Doc/library/sys.rst#L949-L953](https://github.com/python/cpython/blob/v3.15.2/Doc/library/sys.rst#L949-L953) `sys.getrefcount()` and its extra reference
+- [Doc/reference/compound_stmts.rst#L281-L299](https://github.com/python/cpython/blob/v3.15.2/Doc/reference/compound_stmts.rst#L281-L299) why `except ... as N` deletes `N`
+- [Doc/library/weakref.rst#L63-L73](https://github.com/python/cpython/blob/v3.15.2/Doc/library/weakref.rst#L63-L73) which objects can be weakly referenced
+- [InternalDocs/garbage_collector.md#L4-L47](https://github.com/python/cpython/blob/v3.15.2/InternalDocs/garbage_collector.md#L4-L47) reference counting and the cycle it cannot free

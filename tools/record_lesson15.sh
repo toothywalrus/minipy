@@ -23,7 +23,7 @@ trap 'rm -rf "$WORK"' EXIT
 rm -f "$OUT"/*.txt "$OUT"/index.md "$OUT"/trace.json
 git -C "$REPO" archive "$REF" | tar -x -C "$WORK"
 cd "$WORK"
-make -s minipy
+make -s minipy minipy-debug
 cp -R "$HERE/lesson15/ex" "$HERE/lesson15/cpy" .
 
 run() {  # run CMD: append "$ CMD" and its stdout and stderr to $F
@@ -37,6 +37,7 @@ F=$OUT/refs.txt
 for p in self-list two-lists dict-tuple loop broken; do
     run ./minipy --refs tests/cycles/$p.py
 done
+F=$OUT/alive.txt; run ./minipy-debug --refs tests/cycles/dict-tuple.py
 F=$OUT/after.txt
 for p in self-list two-lists dict-tuple loop broken; do
     run python3 cpy/after.py tests/cycles/$p.py
