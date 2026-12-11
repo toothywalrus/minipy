@@ -15,7 +15,7 @@
   {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
   {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h5"}]}]},
  {"label": "unreachable", "items": []}]},
-{"caption": "subtract_refs() traverses the variables' dict, and takes 1 off the gc_refs of each tracked container it refers to. list #3's gc_refs 1 → 0. ",
+{"caption": "subtract_refs() traverses the variables' dict: for each reference it holds to a tracked container, 1 comes off that container's gc_refs. list #3's gc_refs 1 → 0. ",
  "rows": [{"label": "tracked", "items": [
   {"id": "h0", "title": "variables (dict)", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
   {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 1"}]},
@@ -23,7 +23,7 @@
   {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
   {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h5"}]}]},
  {"label": "unreachable", "items": []}]},
-{"caption": "subtract_refs() traverses list #2, and takes 1 off the gc_refs of each tracked container it refers to. ",
+{"caption": "subtract_refs() traverses list #2: for each reference it holds to a tracked container, 1 comes off that container's gc_refs. ",
  "rows": [{"label": "tracked", "items": [
   {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
   {"id": "h2", "title": "list #2", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 1"}]},
@@ -31,7 +31,7 @@
   {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
   {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h5"}]}]},
  {"label": "unreachable", "items": []}]},
-{"caption": "subtract_refs() traverses list #3, and takes 1 off the gc_refs of each tracked container it refers to. list #2's gc_refs 1 → 0. ",
+{"caption": "subtract_refs() traverses list #3: for each reference it holds to a tracked container, 1 comes off that container's gc_refs. list #2's gc_refs 1 → 0. ",
  "rows": [{"label": "tracked", "items": [
   {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
   {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0", "c": "new"}, {"t": "[0] 1"}]},
@@ -39,7 +39,7 @@
   {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
   {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h5"}]}]},
  {"label": "unreachable", "items": []}]},
-{"caption": "subtract_refs() traverses list #5, and takes 1 off the gc_refs of each tracked container it refers to. list #6's gc_refs 1 → 0. ",
+{"caption": "subtract_refs() traverses list #5: for each reference it holds to a tracked container, 1 comes off that container's gc_refs. list #6's gc_refs 1 → 0. ",
  "rows": [{"label": "tracked", "items": [
   {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
   {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 1"}]},
@@ -47,7 +47,7 @@
   {"id": "h5", "title": "list #5", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
   {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0", "c": "new"}, {"t": "[0]", "to": "h5"}]}]},
  {"label": "unreachable", "items": []}]},
-{"caption": "subtract_refs() traverses list #6, and takes 1 off the gc_refs of each tracked container it refers to. list #5's gc_refs 1 → 0. ",
+{"caption": "subtract_refs() traverses list #6: for each reference it holds to a tracked container, 1 comes off that container's gc_refs. list #5's gc_refs 1 → 0. ",
  "rows": [{"label": "tracked", "items": [
   {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
   {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 1"}]},

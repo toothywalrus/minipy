@@ -326,8 +326,8 @@ static void on_gc(const GCStep *s)
         add(cap, sizeof cap, "update_refs(): each container's gc_refs starts as its refcnt.");
         break;
     case GC_SUBTRACTED:
-        add(cap, sizeof cap, "subtract_refs() traverses %s, and takes 1 off the gc_refs of "
-            "each tracked container it refers to. ", nm);
+        add(cap, sizeof cap, "subtract_refs() traverses %s: for each reference it holds to a tracked "
+            "container, 1 comes off that container's gc_refs. ", nm);
         changes(tr, cap, sizeof cap, false);
         for (GCHead *g = gc_tracked.next; g != &gc_tracked; g = g->next)
             find(tr, FROM_GC(g))->outside = g->gc_refs;
