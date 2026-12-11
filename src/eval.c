@@ -103,6 +103,7 @@ static void step(Eval *ev, EStep s)
    their values; objects nothing else refers to are freed. */
 void eval_free(Eval *ev)
 {
+    ev->ending = true;
     int64_t pos = 0;
     Object *key, *v;
     while (dict_next(ev->globals, &pos, &key, &v)) {

@@ -321,6 +321,17 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
         return;
     case ESTEP_STORE:
         tr->changed = s->name;
+        if (!s->value && !ev->ending) {
+            n = snprintf(t, room, "delete_name() deletes %s from the dict of variables, which "
+                         "gives back its reference to %s", s->name, title_of(tr, s->old, true));
+            if (was_freed(tr, s->old))
+                snprintf(t + n, room - (size_t)n, ". Its count reaches 0, and %s(), the "
+                         "dealloc slot of its type, frees it.", dealloc_of(tr, s->old));
+            else
+                snprintf(t + n, room - (size_t)n, ".");
+            frame(tr, ev, text, NULL);
+            return;
+        }
         if (!s->value) {
             tr->stmt = NULL;
             n = snprintf(text, sizeof text, "The program is over, and eval_free() gives back "
@@ -333,8 +344,9 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
             frame(tr, ev, text, NULL);
             return;
         }
-        n = snprintf(t, room, "store() binds %s to %s, and the variable keeps the reference "
-                     "it was handed.", s->name, title_of(tr, s->value, false));
+        n = snprintf(t, room, "store() binds %s to %s: the dict of variables keeps a reference "
+                     "to it, and store() gives back the one it was handed.", s->name,
+                     title_of(tr, s->value, false));
         if (s->old)
             n += snprintf(t + n, room - (size_t)n, " %s no longer refers to %s, so store() "
                           "gives back that reference.", s->name, title_of(tr, s->old, true));
