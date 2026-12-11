@@ -37,8 +37,8 @@ uses pymalloc for objects and `PyMem_Malloc()`, and `malloc()` for raw
 memory, when it is built with pymalloc, which `configure` does unless
 told not to
 (@@link cpy configure.ac "AC_MSG_CHECKING([for --with-pymalloc])" "AC_MSG_RESULT([$with_pymalloc])"@@).
-mimalloc is compiled into the default build too, whenever the C library
-has `stdatomic.h`
+mimalloc is compiled into the default build too, whenever `configure`
+finds `stdatomic.h`
 (@@link cpy configure.ac "# --with-mimalloc" "AC_SUBST([INSTALL_MIMALLOC], [$with_mimalloc])"@@),
 but only as a choice: `PYTHONMALLOC=mimalloc` selects it at startup,
 and `PYTHONMALLOC=malloc` sends every request to the C library instead
@@ -53,7 +53,7 @@ what it was built with, pymalloc and mimalloc but not free-threaded, and
 ```text
 @@rec cpython.txt@@```
 
-The first line says pymalloc serves requests of up to 512 bytes, in 32
+The statistics' first line says pymalloc serves requests of up to 512 bytes, in 32
 size classes. The rest come back below. Under `PYTHONMALLOC=mimalloc`
 the same function prints mimalloc's statistics, and under
 `PYTHONMALLOC=malloc` no allocator statistics at all:
@@ -75,8 +75,8 @@ on up to `SMALL_REQUEST_THRESHOLD`, 512, which makes the 32 classes of
 the recording
 (@@link cpy Include/internal/pycore_obmalloc.h "#define SMALL_REQUEST_THRESHOLD 512" +1@@).
 A float, 24 bytes, takes a 32-byte block, and 8 bytes of it go unused.
-The long overview comment in the same header still describes classes 8 bytes apart and 4 KiB pools,
-from the first version; a note added above it says so
+The long overview comment in the same header still describes classes
+8 bytes apart and 4 KiB pools, from the first version; a note added above it says so
 (@@link cpy Include/internal/pycore_obmalloc.h "/* NOTE: the following overviews were in the initial checkin, in 1998. In" +5@@).
 
 ## Pools and arenas
@@ -277,7 +277,7 @@ difference shows on lesson 14's planted use-after-free,
 ```text
 @@rec uaf.txt@@```
 
-Both stop at the same read, in `decref()` called from `dict_dealloc()`.
+Both stop at the same read, in `decref()`, under `dict_dealloc()`.
 With `malloc()`, the report is a `heap-use-after-free` and goes on with
 the stack of the free, through `int_dealloc()`, then that of the
 allocation, cut here. With the pools it is a `use-after-poison`, with no
@@ -304,13 +304,13 @@ asked the system for memory 31 times, an arena each, and every object's
 block went out and came back inside minipy. Each of those calls is an
 `mmap()` of 2 MiB, trimmed to an aligned megabyte. The 31 arenas were
 all in use at once, holding the 200,000 lists at the end; then 30 were
-unmapped and one kept. The 1,964 pools count a pool again each time an
-emptied one was put back to use. The memory that is not an object, the
+unmapped and one kept. The 1,964 pools are nearly all those the kept
+objects fill: at 204, 340 and 510 blocks to a pool, the 200,000 lists,
+strs and floats take 981, 589 and 393. The memory that is not an object, the
 lists' items and the buffers `str()` builds its text in, comes from
 `malloc()` in both runs. The pools took 0.66 s of user time against
-0.73 s for `malloc()`, about a tenth less, on this machine. The counts
-do not depend on the machine; the times do, and vary a little between
-runs.
+0.73 s for `malloc()`, about a tenth less, on this machine. The times
+vary between runs; the counts do not.
 
 ## How it was tested
 
