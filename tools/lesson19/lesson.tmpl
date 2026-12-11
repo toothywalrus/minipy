@@ -43,7 +43,7 @@ has `stdatomic.h`
 but only as a choice: `PYTHONMALLOC=mimalloc` selects it at startup,
 and `PYTHONMALLOC=malloc` sends every request to the C library instead
 (@@link cpy Doc/using/cmdline.rst ".. envvar:: PYTHONMALLOC" "      Added the ``\"default\"`` allocator."@@).
-The table of defaults in the C API documentation says the same
+The C API documentation has a table of the defaults
 (@@link cpy Doc/c-api/memory.rst ".. _default-memory-allocators:" "Free-threaded debug build"@@).
 
 The `python3` these lessons use is the default build. `sysconfig` says
@@ -61,8 +61,6 @@ the same function prints mimalloc's statistics, and under
 ```text
 @@rec mimalloc.txt@@```
 
-The rest of this lesson is about pymalloc.
-
 ## Size classes
 
 A request is rounded up to a multiple of `ALIGNMENT`, 16 bytes on a
@@ -76,8 +74,8 @@ Size class `I` holds blocks of `(I + 1) * 16` bytes: 16, 32, 48 and so
 on up to `SMALL_REQUEST_THRESHOLD`, 512, which makes the 32 classes of
 the recording
 (@@link cpy Include/internal/pycore_obmalloc.h "#define SMALL_REQUEST_THRESHOLD 512" +1@@).
-A float, 24 bytes, takes a 32-byte block, and 8 bytes of it go unused. The long overview comment in
-the same header still describes classes 8 bytes apart and 4 KiB pools,
+A float, 24 bytes, takes a 32-byte block, and 8 bytes of it go unused.
+The long overview comment in the same header still describes classes 8 bytes apart and 4 KiB pools,
 from the first version; a note added above it says so
 (@@link cpy Include/internal/pycore_obmalloc.h "/* NOTE: the following overviews were in the initial checkin, in 1998. In" +5@@).
 
@@ -198,8 +196,8 @@ written inline
 ```c
 @@code minipy src/obmalloc.c "/* CPython's pymalloc_alloc(): the first free block of the first pool of" "    step(false, fresh, false, pool, block);"~+2@@```
 
-`UNPOISON()` and `step()` come back below: one is for AddressSanitizer
-and the other for the trace, and neither does anything in a plain run.
+`UNPOISON()` is for AddressSanitizer and `step()` for the trace;
+neither does anything in a plain run.
 `object_free()` is `pymalloc_free()` with the arena bookkeeping
 simplified
 (@@link minipy src/obmalloc.c "/* CPython's pymalloc_free(): the block goes on the front of its pool's" "            free_arena(a);"~+2@@):
@@ -238,7 +236,7 @@ CPython takes them from `PyMem_Malloc()`, also pymalloc.
 ```python
 @@file examples/pool.py@@```
 
-{{< steps src="trace.json" widget="board" alt="The pools of minipy's allocator through examples/pool.py. Before the program, a pool of 64-byte blocks holds the variables' dict and a pool of 48-byte blocks the six names' strs. Each float goes into a pool of 32-byte blocks, at blocks 0, 1 and 2; del b frees block 1, which goes on the front of the free list, and d = 4.5 gets block 1 back. 10 ** 20 is an int of 48 bytes, put beside the names' strs, after seven blocks handed out and freed for the steps of the power. del a, c frees blocks 0 and 2, and the list [d, n] takes a block in a new pool of 80-byte blocks." >}}
+{{< steps src="trace.json" widget="board" alt="The pools of minipy's allocator through examples/pool.py. Before the program, a pool of 64-byte blocks holds the variables' dict and a pool of 48-byte blocks the six names' strs. Each float goes into a pool of 32-byte blocks, at blocks 0, 1 and 2; del b frees block 1, which goes on the front of the free list, and d = 4.5 gets block 1 back. 10 ** 20 takes a 48-byte block, beside the names' strs, after seven blocks handed out and freed for the steps of the power. del a, c frees blocks 0 and 2, and the list [d, n] takes a block in a new pool of 80-byte blocks." >}}
 `./minipy --trace-pool examples/pool.py`: after each statement, each
 pool in use with its blocks as far as it has cut them, the object in
 each block or `free`, and the pool's free list. A block just filled is
@@ -255,15 +253,15 @@ names' strs share the 48-byte pool: a pool holds a size, not a type.
 AddressSanitizer finds a use after free by watching `malloc()` and
 `free()`: a freed allocation is marked, and a read of it is reported
 with the stacks of the read, the free and the allocation. A pool
-allocator hides all of that. ASan sees one 1 MiB mapping that stays
-allocated, and a freed block in it is as readable as a live one. The C
+allocator hides all of that: ASan sees arenas that stay mapped, and a
+freed block in one is as readable as a live one. The C
 API documentation's advice is to turn pymalloc off in a build with
 AddressSanitizer (the pymalloc section linked above), and
 `PYTHONMALLOC=malloc` does that at run time.
 
-minipy does both things. `MINIPY_MALLOC=malloc` sends every object to
-`malloc()` and `free()`. And when it is compiled with AddressSanitizer,
-the allocator marks the blocks itself
+minipy does that, and one thing more. `MINIPY_MALLOC=malloc` sends every
+object to `malloc()` and `free()`. And when it is compiled with
+AddressSanitizer, the allocator marks the blocks itself
 (@@link minipy src/obmalloc.c "/* Under AddressSanitizer, a block on a free list is poisoned: reading or" "#  define UNPOISON(p, n) ((void)(p), (void)(n))"~+1@@):
 
 ```c
@@ -289,9 +287,9 @@ object died. `tests/refbugs.sh` checks both.
 
 ## What the pools save
 
-`--alloc-stats` reports what the allocator did. `ex/churn.py` makes
-100,000 floats that live one turn of a loop, then keeps 20,000 lists of
-a float and a str:
+`--alloc-stats` reports what the allocator did. `ex/churn.py` makes a
+million floats that live one turn of a loop, then keeps 200,000 lists
+of a float and a str:
 
 ```python
 @@file ex/churn.py@@```
@@ -299,20 +297,20 @@ a float and a str:
 ```text
 @@rec alloc.txt@@```
 
-Both runs make and free the same 740,011 objects. With
-`MINIPY_MALLOC=malloc` that is 740,011 calls to `malloc()` and as many
-to `free()`, for 22,029,347 bytes over the run. With the pools, minipy
-asked the system for memory four times, an arena each, 4 MiB in all, and
-every object's block went out and came back inside minipy; the 199
-pools count a pool again each time an emptied one was put back to use.
-Each of the four calls is an `mmap()` of 2 MiB, trimmed to an aligned
-megabyte. At the end three arenas were unmapped and one kept. The
-memory that is not an object, the lists' items and the buffers `str()`
-builds its text in, comes from `malloc()` in both runs. The times are
-another matter: the two runs take about the same, and this measurement
-does not show the pools to be faster on this machine, only that the
-objects stop calling the C library. The counts do not depend on the machine; the times do,
-and vary between runs.
+Both runs make and free the same 7,400,011 objects. With
+`MINIPY_MALLOC=malloc` that is 7,400,011 calls to `malloc()` and as many
+to `free()`, for 220,489,347 bytes over the run. With the pools, minipy
+asked the system for memory 31 times, an arena each, and every object's
+block went out and came back inside minipy. Each of those calls is an
+`mmap()` of 2 MiB, trimmed to an aligned megabyte. The 31 arenas were
+all in use at once, holding the 200,000 lists at the end; then 30 were
+unmapped and one kept. The 1,964 pools count a pool again each time an
+emptied one was put back to use. The memory that is not an object, the
+lists' items and the buffers `str()` builds its text in, comes from
+`malloc()` in both runs. The pools took 0.66 s of user time against
+0.73 s for `malloc()`, about a tenth less, on this machine. The counts
+do not depend on the machine; the times do, and vary a little between
+runs.
 
 ## How it was tested
 
@@ -321,9 +319,9 @@ and vary between runs.
 
 `make test` runs 346 tests, one more than at lesson 18: the pool trace.
 `make check` runs them again, then the allocator's own test,
-`tests/obmalloc.c`, without and with AddressSanitizer (11 and 14 checks;
-the ASan build also checks that a freed block is poisoned and a block
-handed out again is not); the tests under ASan with the pools; under
+`tests/obmalloc.c`, without and with AddressSanitizer (11 and 14 checks,
+the ASan build's including the poisoning); the tests under ASan with
+the pools; under
 ASan again with `MINIPY_MALLOC=malloc`, and with the debug build, 345
 each, since both skip the pool trace, which is the release build's with
 its pools; and the planted bugs, four checks now that `uaf.c` is
