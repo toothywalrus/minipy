@@ -48,15 +48,13 @@ something left, and marks everything they reach as reachable too. What
 is never marked is a group of containers that only refer to each other,
 with nothing from outside: garbage.
 
-The point is that no step needs to know where the outside references
-are. It only needs to know, for each container, how many references it
-has (its count) and which containers it refers to (its items).
+No step needs to know where the outside references are, only each
+container's count and its items.
 
 ## The header and the two slots
 
 The collector works on containers only. An int, a float or a str refers
-to nothing, so it can never close a ring, and it is freed by its count
-once the containers that hold it are freed. In minipy the containers are
+to nothing, so it can never close a ring. In minipy the containers are
 lists, tuples and dicts, and each now carries a `GCHead`, from
 @@link minipy src/gc.h "typedef struct GCHead" "} GCHead;"~+3@@:
 
@@ -139,8 +137,8 @@ The collector is @@link minipy src/gc.c "int64_t gc_collect(void)" +16@@:
 ```c
 @@code minipy src/gc.c "int64_t gc_collect(void)" +16@@```
 
-The calls to `hook()` are for the trace and do nothing otherwise. The
-first two passes compute `gc_refs`:
+The `hook()` calls feed the trace. The first two passes compute
+`gc_refs`:
 
 ```c
 @@code minipy src/gc.c "static void update_refs" "static void subtract_refs"~+7@@```
@@ -227,8 +225,8 @@ referring to C. Its two moves back:
 ```text
 @@rec order.txt@@```
 
-Lists #2 and #3 each go to the unreachable list and come back. The point
-of CPython's comment is the order they come back in: the tracked list
+Lists #2 and #3 each go to the unreachable list and come back, and
+CPython's comment is about their new order: the tracked list
 ends with list #4, list #3, list #2, the reverse of the order they were
 made. In that order, the comment argues, every later scan marks each one
 before it gets to it, and none of them moves again; moving the reachable
@@ -439,5 +437,6 @@ CPython v3.15.2:
 - @@link cpy Python/gc.c "untrack_tuples(PyGC_Head *head)"~-1 "_PyTuple_MaybeUntrack(op);"~+4@@ `untrack_tuples`
 - @@link cpy Python/gc.c "delete_garbage(PyThreadState *tstate"~-1 "/* object is still alive, move it, it may die later */"~+5@@ `delete_garbage`
 - @@link cpy Objects/tupleobject.c "maybe_tracked(PyObject *ob)"~-1 +4@@ `maybe_tracked`, and @@link cpy Objects/listobject.c "list_traverse(PyObject *self, visitproc visit, void *arg)"~-1 +9@@ `list_traverse`
+- @@link cpy Doc/library/sys.rst "calls the object's ``__sizeof__`` method" +2@@ `sys.getsizeof()` and the collector's overhead
 - @@link cpy Python/pylifecycle.c "    // Collect garbage" +1@@ the collection at shutdown
 - [InternalDocs/garbage_collector.md](https://github.com/python/cpython/blob/v3.15.2/InternalDocs/garbage_collector.md), the sections "Identifying reference cycles" and "Destroying unreachable objects"
