@@ -1,0 +1,1 @@
+tests/run/err-gc-unknown.py:2:1: error: gc.freeze() is not supported; minipy's gc has collect(), get_count(), get_threshold(), set_threshold(), enable(), disable() and isenabled()

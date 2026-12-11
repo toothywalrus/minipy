@@ -1,1 +1,1 @@
-tests/run/err-gc-name.py:2:5: error: modules are not objects yet: gc can only be used as gc.collect()
+tests/run/err-gc-name.py:2:5: error: modules are not objects yet: gc can only be used in calls such as gc.collect()

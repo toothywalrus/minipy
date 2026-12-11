@@ -222,16 +222,37 @@ static bool is_method_call(const Expr *e)
     return strcmp(attr, "append") == 0 || strcmp(attr, "pop") == 0;
 }
 
-/* gc.collect(), after import gc: the one function of a module minipy can
-   call. Modules are not objects yet, so the call is recognized by its
-   shape, as the methods are. */
-static bool is_gc_collect(const Expr *e)
+/* gc.collect() and the rest of the gc functions below, after import gc:
+   the one module minipy has. Modules are not objects yet, so a call is
+   recognized by its shape, as the methods are, and only these names, with
+   this many arguments, get through eval_check(). */
+typedef struct {
+    const char *name;
+    int min_args, max_args;
+} GCFunction;
+
+static const GCFunction gc_functions[] = {
+    { "collect", 0, 1 }, { "get_count", 0, 0 }, { "get_threshold", 0, 0 },
+    { "set_threshold", 1, 3 }, { "enable", 0, 0 }, { "disable", 0, 0 },
+    { "isenabled", 0, 0 },
+};
+
+/* The gc function e calls, NULL if it is not gc.NAME(...) at all, or
+   &unknown_gc for a name not in the table. */
+static const GCFunction unknown_gc = { NULL, 0, 0 };
+
+static const GCFunction *gc_call(const Expr *e)
 {
     if (e->kind != Call_kind || e->v.Call.func->kind != Attribute_kind)
-        return false;
+        return NULL;
     const Expr *m = e->v.Call.func->v.Attribute.value;
-    return m->kind == Name_kind && strcmp(m->v.Name.id, "gc") == 0 &&
-           strcmp(e->v.Call.func->v.Attribute.attr, "collect") == 0;
+    if (m->kind != Name_kind || strcmp(m->v.Name.id, "gc") != 0)
+        return NULL;
+    const char *attr = e->v.Call.func->v.Attribute.attr;
+    for (size_t i = 0; i < sizeof gc_functions / sizeof gc_functions[0]; i++)
+        if (strcmp(attr, gc_functions[i].name) == 0)
+            return &gc_functions[i];
+    return &unknown_gc;
 }
 
 static bool is_call_to(const Expr *e, const char *name)
@@ -285,7 +306,7 @@ static bool check_expr(Eval *ev, const Expr *e)
     case Name_kind:
         if (ev->imports_gc && strcmp(e->v.Name.id, "gc") == 0)
             return fail(ev, e->pos, "modules are not objects yet: gc can only be used "
-                        "as gc.collect()");
+                        "in calls such as gc.collect()");
         if (is_function(e->v.Name.id) && strcmp(e->v.Name.id, "str") != 0 &&
             strcmp(e->v.Name.id, "type") != 0)
             return fail(ev, e->pos, "functions are not objects yet: %s can only be called",
@@ -298,9 +319,18 @@ static bool check_expr(Eval *ev, const Expr *e)
         if (is_method_call(e))
             return check_expr(ev, e->v.Call.func->v.Attribute.value) &&
                    check_list(ev, e->v.Call.args);
-        if (is_gc_collect(e))
-            return e->v.Call.args.n == 0 ? true
-                 : fail(ev, e->pos, "gc.collect() takes no arguments here");
+        const GCFunction *gf = gc_call(e);
+        if (gf == &unknown_gc)
+            return fail(ev, e->pos, "gc.%s() is not supported; minipy's gc has collect(), "
+                        "get_count(), get_threshold(), set_threshold(), enable(), disable() "
+                        "and isenabled()", e->v.Call.func->v.Attribute.attr);
+        if (gf) {
+            if (e->v.Call.args.n < gf->min_args || e->v.Call.args.n > gf->max_args)
+                return fail(ev, e->pos, "gc.%s() takes %s", gf->name,
+                            gf->max_args == 0 ? "no arguments"
+                            : gf->min_args == 0 ? "at most 1 argument" : "1 to 3 arguments");
+            return check_list(ev, e->v.Call.args);
+        }
         if (is_call_to(e, "type") && e->v.Call.args.n != 1)
             return fail(ev, e->pos, "type() takes one argument here");
         if (is_call_to(e, "str") && e->v.Call.args.n > 1)
@@ -308,7 +338,7 @@ static bool check_expr(Eval *ev, const Expr *e)
         if (e->v.Call.func->kind != Name_kind || !is_function(e->v.Call.func->v.Name.id))
             return fail(ev, e->pos, "calls are not supported yet, except print(), type(), "
                         "len(), str(), repr(), hash(), a list's append() and pop(), "
-                        "and gc.collect()");
+                        "and gc's functions");
         return check_list(ev, e->v.Call.args);
     case List_kind:
         return check_list(ev, e->v.List.elts);
@@ -762,17 +792,83 @@ static Object *dict_display(Eval *ev, const Expr *e)
     return r ? r : raise(ev, e->pos);
 }
 
+/* An argument of a gc function that CPython converts to a C int. */
+static bool gc_int_arg(Eval *ev, const Expr *arg, int *out)
+{
+    Object *a = eval(ev, arg);
+    if (!a)
+        return false;
+    int64_t v;
+    bool ok = false;
+    if (!is_int(a))
+        err_format("TypeError: '%s' object cannot be interpreted as an integer",
+                   a->type->name);
+    else if (!int_as_int64(a, &v) || v < INT32_MIN || v > INT32_MAX)
+        err_format("OverflowError: Python int too large to convert to C int");
+    else {
+        *out = (int)v;
+        ok = true;
+    }
+    decref(a);
+    if (!ok)
+        raise(ev, arg->pos);
+    return ok;
+}
+
+static Object *ints_tuple(int64_t a, int64_t b, int64_t c)
+{
+    Object *items[] = { int_new(a), int_new(b), int_new(c) };
+    return tuple_from(items, 3);
+}
+
+/* gc.NAME(...), which eval_check() let through with the right number of
+   arguments. */
+static Object *gc_function(Eval *ev, const Expr *e, const GCFunction *gf)
+{
+    if (!ev->gc_imported) {
+        fail(ev, e->pos, "NameError: name 'gc' is not defined");
+        return NULL;
+    }
+    ExprList args = e->v.Call.args;
+    const char *name = gf->name;
+    GCGeneration *g = gc_generations;
+    if (strcmp(name, "collect") == 0) {
+        int generation = NUM_GENERATIONS - 1;
+        if (args.n == 1 && !gc_int_arg(ev, args.items[0], &generation))
+            return NULL;
+        if (generation < 0 || generation >= NUM_GENERATIONS) {
+            fail(ev, e->pos, "ValueError: invalid generation");
+            return NULL;
+        }
+        return int_new(gc_collect_generation(generation));
+    }
+    if (strcmp(name, "get_count") == 0)
+        return ints_tuple(g[0].count, g[1].count, g[2].count);
+    if (strcmp(name, "get_threshold") == 0) {
+        return ints_tuple(g[0].threshold, g[1].threshold, g[2].threshold);
+    }
+    if (strcmp(name, "set_threshold") == 0) {
+        int t[3];
+        for (int i = 0; i < args.n; i++)
+            if (!gc_int_arg(ev, args.items[i], &t[i]))
+                return NULL;
+        for (int i = 0; i < args.n; i++)
+            g[i].threshold = t[i];
+        return incref(None);
+    }
+    if (strcmp(name, "isenabled") == 0)
+        return bool_from(gc_enabled);
+    gc_enabled = strcmp(name, "enable") == 0;
+    return incref(None);
+}
+
 static Object *call(Eval *ev, const Expr *e)
 {
     if (is_method_call(e))
         return method_call(ev, e);
-    if (is_gc_collect(e)) {
-        if (!ev->gc_imported) {
-            fail(ev, e->pos, "NameError: name 'gc' is not defined");
-            return NULL;
-        }
-        return int_new(gc_collect());
-    }
+    const GCFunction *gf = gc_call(e);
+    if (gf)
+        return gc_function(ev, e, gf);
     const char *name = e->v.Call.func->v.Name.id;
     ExprList args = e->v.Call.args;
     if (strcmp(name, "print") == 0)
@@ -1147,6 +1243,11 @@ static Flow exec_inner(Eval *ev, const Stmt *s)
 
 static Flow exec_stmt(Eval *ev, const Stmt *s)
 {
+    /* Between statements no container is half made and the evaluator
+       holds no value of its own: the place for the collection gc_alloc()
+       asked for. */
+    if (gc_scheduled)
+        gc_collect_scheduled();
     step(ev, (EStep){ .kind = ESTEP_CALL, .stmt = s });
     Flow f = exec_inner(ev, s);
     step(ev, (EStep){ .kind = ESTEP_RETURN, .stmt = s });

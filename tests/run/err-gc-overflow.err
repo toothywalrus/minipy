@@ -1,0 +1,1 @@
+tests/run/err-gc-overflow.py:2:12: error: OverflowError: Python int too large to convert to C int

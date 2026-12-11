@@ -1,0 +1,1 @@
+tests/run/err-gc-args.py:2:7: error: gc.get_count() takes no arguments

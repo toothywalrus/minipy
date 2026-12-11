@@ -1,0 +1,1 @@
+tests/run/err-gc-generation.py:2:1: error: ValueError: invalid generation

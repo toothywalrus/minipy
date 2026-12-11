@@ -36,6 +36,8 @@ typedef struct {
     bool show_refs;             /* between update_refs() and the end of the scan */
     bool empty;                 /* the collection under way has nothing to do:
                                    one frame for it, not one per step */
+    GCHead *young;              /* the list the collection is working on */
+    int generation;             /* and the generation it belongs to */
 } CTrace;
 
 void ctrace_begin(CTrace *tr, FILE *out, const Eval *ev);

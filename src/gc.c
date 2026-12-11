@@ -12,21 +12,46 @@
  *                     everything it refers to; the rest is unreachable
  *   delete_garbage    each unreachable container's clear slot drops its
  *                     references, and the counts free the ring
+ *
+ * A collection looks at one generation and the younger ones, merged into
+ * it; the containers that survive it move to the next older generation,
+ * as in CPython's gc_collect_main(). A reference to them from an older
+ * generation is not subtracted, since its container is not in the
+ * collection, so it counts as a reference from outside.
  */
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "gc.h"
 
-GCHead gc_tracked = { &gc_tracked, &gc_tracked, 0, false, false };
+/* Empty lists, and CPython's thresholds, from GC_GENERATION_INIT in
+   Include/internal/pycore_interp_structs.h. */
+#define GEN(i, t) { .head = { &gc_generations[i].head, &gc_generations[i].head, 0, false, false }, \
+                    .threshold = (t) }
+GCGeneration gc_generations[NUM_GENERATIONS] = { GEN(0, 2000), GEN(1, 10), GEN(2, 10) };
+bool gc_enabled = true, gc_scheduled;
+GCStats gc_stats[NUM_GENERATIONS];
 void (*gc_hook)(const GCStep *step);
+
+/* For CPython's rule about full collections, in gc_select_generation():
+   the containers that survived the last full collection, and those that
+   have reached generation 2 since. */
+static int64_t long_lived_total, long_lived_pending;
+
+/* The collection under way, for the hook. */
+static int collecting_generation;
+static bool collecting_automatic;
+static GCHead *collecting_young;
 
 static void hook(GCStepKind kind, Object *op, GCHead *unreachable, int64_t n)
 {
     if (gc_hook)
-        gc_hook(&(GCStep){ .kind = kind, .op = op, .unreachable = unreachable, .n = n });
+        gc_hook(&(GCStep){ .kind = kind, .op = op, .unreachable = unreachable, .n = n,
+                           .generation = collecting_generation,
+                           .automatic = collecting_automatic, .young = collecting_young });
 }
 
+/* As CPython's _PyObject_GC_Link(): one more container allocated. */
 Object *gc_alloc(size_t size)
 {
     GCHead *g = malloc(sizeof *g + size);
@@ -35,11 +60,18 @@ Object *gc_alloc(size_t size)
         exit(2);
     }
     *g = (GCHead){ 0 };
+    GCGeneration *gen0 = &gc_generations[0];
+    gen0->count++;
+    if (gen0->count > gen0->threshold && gc_enabled && gen0->threshold)
+        gc_scheduled = true;
     return FROM_GC(g);
 }
 
+/* As CPython's PyObject_GC_Del(): one fewer. */
 void gc_free(Object *o)
 {
+    if (gc_generations[0].count > 0)
+        gc_generations[0].count--;
     free(AS_GC(o));
 }
 
@@ -81,9 +113,31 @@ static void gc_list_move(GCHead *g, GCHead *head)
     gc_list_append(g, head);
 }
 
+/* Every container of from goes to the end of to, in order; from is left
+   empty. */
+static void gc_list_merge(GCHead *from, GCHead *to)
+{
+    if (from->next == from)
+        return;
+    GCHead *first = from->next, *last = from->prev;
+    last->next = to;
+    first->prev = to->prev;
+    to->prev->next = first;
+    to->prev = last;
+    from->next = from->prev = from;
+}
+
+static int64_t gc_list_size(const GCHead *head)
+{
+    int64_t n = 0;
+    for (const GCHead *g = head->next; g != head; g = g->next)
+        n++;
+    return n;
+}
+
 void gc_track(Object *o)
 {
-    gc_list_append(AS_GC(o), &gc_tracked);
+    gc_list_append(AS_GC(o), &gc_generations[0].head);
 }
 
 void gc_untrack(Object *o)
@@ -97,16 +151,22 @@ void gc_untrack(Object *o)
 
 /* ------------------------------------------------------------ the passes */
 
-static void update_refs(GCHead *containers)
+/* Returns how many containers it looked at, CPython's "candidates". */
+static int64_t update_refs(GCHead *containers)
 {
+    int64_t n = 0;
     for (GCHead *g = containers->next; g != containers; g = g->next) {
         g->gc_refs = FROM_GC(g)->refcnt;
         g->collecting = true;
+        n++;
     }
+    return n;
 }
 
 /* Only a container in this collection has its gc_refs counted down: an
-   untracked tuple's references come from elsewhere, and so does an int's. */
+   untracked tuple's references come from elsewhere, and so does an int's,
+   and so do a container's in an older generation, which this collection
+   does not look at. */
 static int visit_decref(Object *o, void *arg)
 {
     (void)arg;
@@ -202,20 +262,84 @@ static void delete_garbage(GCHead *collectable, GCHead *old)
     }
 }
 
-int64_t gc_collect(void)
+/* CPython's gc_collect_main(), less what minipy's objects do not have:
+   weak references, finalizers, gc.garbage. */
+int64_t gc_collect_generation(int generation)
 {
+    /* the counts: one more collection of this generation for the next
+       one up to count, and a fresh start for this one and the younger */
+    if (generation + 1 < NUM_GENERATIONS)
+        gc_generations[generation + 1].count++;
+    for (int i = 0; i <= generation; i++)
+        gc_generations[i].count = 0;
+    /* the younger generations are collected with this one */
+    for (int i = 0; i < generation; i++)
+        gc_list_merge(&gc_generations[i].head, &gc_generations[generation].head);
+    GCHead *young = &gc_generations[generation].head;
+    GCHead *old = generation + 1 < NUM_GENERATIONS ? &gc_generations[generation + 1].head
+                                                   : young;
+    collecting_generation = generation;
+    collecting_young = young;
     GCHead unreachable;
     gc_list_init(&unreachable);
     hook(GC_BEGIN, NULL, &unreachable, 0);
-    update_refs(&gc_tracked);
+    int64_t examined = update_refs(young);
     hook(GC_UPDATED, NULL, &unreachable, 0);
-    subtract_refs(&gc_tracked);
-    move_unreachable(&gc_tracked, &unreachable);
-    int64_t n = 0;
-    for (GCHead *g = unreachable.next; g != &unreachable; g = g->next)
-        n++;
+    subtract_refs(young);
+    move_unreachable(young, &unreachable);
+    int64_t n = gc_list_size(&unreachable);
     hook(GC_FOUND, NULL, &unreachable, n);
-    delete_garbage(&unreachable, &gc_tracked);
+    /* what is left in young survived: it moves up a generation */
+    if (young != old) {
+        if (generation == NUM_GENERATIONS - 2)
+            long_lived_pending += gc_list_size(young);
+        gc_list_merge(young, old);
+    } else {
+        long_lived_pending = 0;
+        long_lived_total = gc_list_size(young);
+    }
+    collecting_young = old;
+    delete_garbage(&unreachable, old);
     hook(GC_END, NULL, &unreachable, n);
+    gc_stats[generation].collections++;
+    gc_stats[generation].examined += examined;
+    gc_stats[generation].collected += n;
+    collecting_automatic = false;
     return n;
+}
+
+int64_t gc_collect(void)
+{
+    return gc_collect_generation(NUM_GENERATIONS - 1);
+}
+
+/* The oldest generation whose count exceeds its threshold, or -1. A
+   collection of generation 2 is put off until the containers that have
+   reached it since the last one are at least a quarter of those that
+   survived the last one: each full collection looks at every container,
+   so a program that keeps making containers it keeps would otherwise
+   pay for them over and over (CPython's comment in gc_select_generation()
+   tells the story). */
+static int gc_select_generation(void)
+{
+    for (int i = NUM_GENERATIONS - 1; i >= 0; i--) {
+        if (gc_generations[i].count > gc_generations[i].threshold) {
+            if (i == NUM_GENERATIONS - 1 && long_lived_pending < long_lived_total / 4)
+                continue;
+            return i;
+        }
+    }
+    return -1;
+}
+
+void gc_collect_scheduled(void)
+{
+    gc_scheduled = false;
+    if (!gc_enabled)
+        return;
+    int generation = gc_select_generation();
+    if (generation < 0)
+        return;
+    collecting_automatic = true;
+    gc_collect_generation(generation);
 }

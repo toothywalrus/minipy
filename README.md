@@ -6,7 +6,7 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-16` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-17` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
@@ -57,6 +57,8 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-names examples/names.py      # the dict that holds the variables
 ./minipy --trace-gc examples/cycle.py         # containers, their references, and cycles
 ./minipy --trace-collect examples/collect.py  # each step of the cycle collector
+./minipy --trace-gens examples/gens.py        # containers moving up the generations
+./minipy --gc-stats tests/cycles/gens-auto.py # what the collections did
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -217,9 +219,14 @@ with equal values, in any order), `repr()` (a dict inside itself shows as
 several at once (`del a, b[1]`); the parser accepts any target, and the
 evaluator refuses attributes.
 
-`import gc` is the only import, and `gc.collect()`, which returns the
-number of unreachable containers it found, the only use of `gc`: there
-are no module objects, so the call is recognized by its shape.
+`import gc` is the only import. There are no module objects, so a call
+of one of its functions is recognized by its shape, and these are the
+ones minipy has, with CPython's arguments and errors: `gc.collect()`
+and `gc.collect(generation)`, which return the number of unreachable
+containers found, `gc.get_count()`, `gc.get_threshold()`,
+`gc.set_threshold(t0[, t1[, t2]])`, `gc.enable()`, `gc.disable()` and
+`gc.isenabled()`. A wrong number of arguments, or another name, is
+refused before the program runs.
 
 `hash()` works for ints, floats, bools, strs, tuples of hashable items,
 `None` and the types; a list is unhashable, as in CPython. Ints
@@ -372,25 +379,49 @@ references keep its count above 0: a reference cycle, which reference
 counting alone never frees.
 
 `--trace-collect` writes one JSON frame per step of each collection, from
-`gc.collect()` and from the collection at the end of the program: the
-tracked containers and the unreachable list, each container with its
-count, its `gc_refs` while the collector computes them, and its items,
-and a caption saying what the step did.
+`gc.collect()`, from an automatic collection and from the collection at
+the end of the program: the containers of the generation being
+collected (with the younger ones merged in) and the unreachable list,
+each container with its count, its `gc_refs` while the collector
+computes them, and its items, and a caption saying what the step did.
+
+`--trace-gens` writes one JSON frame after each top-level statement and
+three for each collection (when it starts, when it has found what is
+unreachable, when it has freed that and moved the survivors up): the
+variables that refer to a container, and the containers of each
+generation, with its count and threshold.
+
+`--gc-stats` runs the program, then prints on stderr, for each
+generation, how many collections of it ran, how many containers they
+examined and how many they found unreachable, as CPython's
+`gc.get_stats()` counts collections, candidates and collected. The
+collection at the end of the program is not counted.
 
 ## The cycle collector
 
-`src/gc.c` follows CPython's `Python/gc.c` with a single list instead of
-generations. Every list and dict, and every tuple made with a container
-among its items, is allocated with a `GCHead` in front (`src/gc.h`) and
-linked into the list of tracked containers; their types have `traverse`
-and, except the tuple, `clear` slots. `gc_collect()` copies each count
-into `gc_refs`, subtracts the references the containers hold to each
-other, moves the containers with nothing left to an unreachable list (and
-back again when a reachable one turns out to refer to them), then clears
-each unreachable one, which lets the counts free the ring. It runs when a
-program calls `gc.collect()`, after `import gc`, and once when the
-program ends, after its variables are gone. There are no automatic
-collections, generations or finalizers yet.
+`src/gc.c` follows CPython's `Python/gc.c`, generations included. Every
+list and dict, and every tuple made with a container among its items, is
+allocated with a `GCHead` in front (`src/gc.h`) and linked into the list
+of generation 0; their types have `traverse` and, except the tuple,
+`clear` slots. A collection of a generation merges the younger ones into
+it, copies each count into `gc_refs`, subtracts the references the
+containers hold to each other, moves the containers with nothing left to
+an unreachable list (and back again when a reachable one turns out to
+refer to them), then clears each unreachable one, which lets the counts
+free the ring. What survives moves up a generation. A reference from a
+container in an older generation is not subtracted, so it keeps what it
+refers to alive until that generation is collected too.
+
+Collections start as CPython's do. Generation 0's count is the number of
+containers allocated less the number freed since it was last collected;
+when it passes its threshold (2000), the evaluator collects before its
+next statement, choosing the oldest generation whose count passes its
+threshold: generation 1's (10) counts collections of generation 0, and
+generation 2's (10) collections of generation 1, with CPython's extra
+rule that a collection of generation 2 waits until a quarter as many
+containers have reached it as survived the last one. A program also
+collects with `gc.collect()`, and once when it ends, after its variables
+are gone. There are no finalizers or weak references.
 
 ## What the parser accepts
 
@@ -481,7 +512,8 @@ alive or any static object's count is not back to 1.
 its expected output and `NAME.refs` the expected last line of its `--refs`
 report, which, since the collection at the end frees the cycles, says
 that no object is left. The `collect*.py` programs print what
-`gc.collect()` returns. `make compare-run` runs these with CPython too. `make fuzz-eval`
+`gc.collect()` returns, and the `gens-*.py` programs what collections of
+each generation find and the counts they leave. `make compare-run` runs these with CPython too. `make fuzz-eval`
 runs 3,000 random expressions of ints, large ints and floats through minipy
 and checks each against CPython's value (as `repr()` prints it) or
 exception, or, where minipy must stop with an error of its own, that it

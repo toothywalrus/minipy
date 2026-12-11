@@ -196,9 +196,10 @@ static void frame(CTrace *tr, const GCStep *s, const char *caption)
     fputs(tr->frames++ ? ",\n" : "", out);
     fputs("{\"caption\": ", out);
     json_cstr(out, caption);
-    fputs(",\n \"rows\": [{\"label\": \"tracked\", \"items\": [", out);
+    fprintf(out, ",\n \"rows\": [{\"label\": \"generation %d\", \"items\": [",
+            tr->generation);
     bool first = true;
-    for (GCHead *g = gc_tracked.next; g != &gc_tracked; g = g->next) {
+    for (GCHead *g = tr->young->next; g != tr->young; g = g->next) {
         box(tr, find(tr, FROM_GC(g)), s->op, first);
         first = false;
     }
@@ -265,7 +266,7 @@ static void changes(CTrace *tr, char *cap, size_t size, bool moves)
             "gc_refs 1: the scan will come to %s again. The tracked list is now: ",
             nback == 1 ? "goes" : "go", nback == 1 ? "it" : "them");
         int n = 0;
-        for (GCHead *g = gc_tracked.next; g != &gc_tracked; g = g->next) {
+        for (GCHead *g = tr->young->next; g != tr->young; g = g->next) {
             char nm[60];
             name_of(find(tr, FROM_GC(g)), nm, sizeof nm);
             add(cap, size, "%s%s", n++ ? ", " : "", nm);
@@ -292,6 +293,10 @@ static void on_gc(const GCStep *s)
 {
     CTrace *tr = tracing;
     char cap[2000] = "", nm[60] = "";
+    tr->young = s->young;
+    for (int i = 0; i < NUM_GENERATIONS; i++)
+        if (s->young == &gc_generations[i].head)
+            tr->generation = i;
     CObj *c = s->op && (s->kind != GC_CLEARED) ? find(tr, s->op) : NULL;
     if (s->op && s->kind == GC_CLEARED) {
         for (int i = tr->nobjs; i-- > 0;)
@@ -303,7 +308,7 @@ static void on_gc(const GCStep *s)
     if (c)
         name_of(c, nm, sizeof nm);
     int n = 0;
-    for (GCHead *g = gc_tracked.next; g != &gc_tracked; g = g->next)
+    for (GCHead *g = tr->young->next; g != tr->young; g = g->next)
         n++;
     if (tr->empty && s->kind != GC_BEGIN)
         return;
@@ -311,13 +316,21 @@ static void on_gc(const GCStep *s)
     case GC_BEGIN:
         tr->show_refs = false;
         tr->empty = n == 0;
-        add(cap, sizeof cap, "%s ", tr->ending ? "The program has ended and its variables "
-                                                 "are gone; minipy collects once more."
-                                               : "gc.collect() starts.");
+        if (tr->ending)
+            add(cap, sizeof cap, "The program has ended and its variables are gone; minipy "
+                "collects once more. ");
+        else if (s->automatic)
+            add(cap, sizeof cap, "An automatic collection of generation %d starts. ",
+                s->generation);
+        else
+            add(cap, sizeof cap, "gc.collect() starts. ");
         freed_since(tr, cap, sizeof cap);
-        if (n)
+        if (n && s->generation == NUM_GENERATIONS - 1)
             add(cap, sizeof cap, "%d container%s %s tracked.", n, n == 1 ? "" : "s",
                 n == 1 ? "is" : "are");
+        else if (n)
+            add(cap, sizeof cap, "%d container%s %s in generation%s.", n, n == 1 ? "" : "s",
+                n == 1 ? "is" : "are", s->generation ? "s 0 and 1, merged" : " 0");
         else
             add(cap, sizeof cap, "No container is tracked, so there is nothing to do.");
         break;
@@ -329,7 +342,7 @@ static void on_gc(const GCStep *s)
         add(cap, sizeof cap, "subtract_refs() traverses %s: for each reference it holds to a tracked "
             "container, 1 comes off that container's gc_refs. ", nm);
         changes(tr, cap, sizeof cap, false);
-        for (GCHead *g = gc_tracked.next; g != &gc_tracked; g = g->next)
+        for (GCHead *g = tr->young->next; g != tr->young; g = g->next)
             find(tr, FROM_GC(g))->outside = g->gc_refs;
         break;
     case GC_REACHABLE:
@@ -371,8 +384,12 @@ static void on_gc(const GCStep *s)
             "Clearing another container may yet free it.", nm);
         break;
     case GC_END:
-        add(cap, sizeof cap, tr->ending ? "The last collection found %" PRId64 "."
-                                        : "gc.collect() returns %" PRId64 ".", s->n);
+        if (tr->ending)
+            add(cap, sizeof cap, "The last collection found %" PRId64 ".", s->n);
+        else if (s->automatic)
+            add(cap, sizeof cap, "The automatic collection found %" PRId64 ".", s->n);
+        else
+            add(cap, sizeof cap, "gc.collect() returns %" PRId64 ".", s->n);
         break;
     }
     frame(tr, s, cap);
