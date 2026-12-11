@@ -8,23 +8,20 @@ status: draft
 code: https://github.com/toothywalrus/minipy/tree/lesson-16
 ---
 
-Lesson 15 left minipy with cycles it could not free: lists, tuples and
-dicts that refer to each other in a ring, each with a count of at least
-1, and none reachable from the program. Its trace found them by walking
-from the variables, and the lesson ended on why CPython cannot do that:
-it has no list of where a program's references start. Some are in
-variables, but many are in C: in the interpreter's own functions, in
-extension modules, in a function that is halfway through using an
-object.
+Lesson 15 left minipy with cycles it could not free: containers that
+refer to each other in a ring, none reachable from the program. Its
+trace found them by walking from the variables, and the lesson ended on
+why CPython cannot do that: many of a program's references start in C,
+in the interpreter, in extension modules, in a function halfway through
+using an object, and nothing lists them.
 
-This lesson builds the collector CPython uses instead, for minipy. It
-never looks for the starting points. It looks at the containers alone,
-and works out from their counts which of them something outside the
-containers refers to. Those are reachable, and so is everything they
-lead to; the rest is garbage. We give minipy's containers the header
-and the two type slots the collector needs, write its four passes after
-CPython's `Python/gc.c`, step through a collection, and check what
-`gc.collect()` returns against CPython on the same programs.
+This lesson builds the collector CPython uses instead. It looks at the
+containers alone, and works out from their counts which of them
+something outside refers to; those are reachable, and so is everything
+they lead to, and the rest is garbage. We give minipy's containers the
+header and the two type slots the collector needs, write its four passes
+after CPython's `Python/gc.c`, step through a collection, and check
+`gc.collect()` against CPython.
 
 The code is [minipy at tag `lesson-16`](https://github.com/toothywalrus/minipy/tree/lesson-16).
 The collector is `src/gc.c` and `src/gc.h`; `--trace-collect` draws its
@@ -80,7 +77,7 @@ lowest two bits, which the alignment of the pointers leaves free
 (@@link cpy Include/internal/pycore_gc.h "/* Bit flags for _gc_prev */" "#define _PyGC_PREV_MASK "@@).
 The list has no back links while that is going on, and
 `move_unreachable()` puts them back as it goes. `sys.getsizeof()` counts the head,
-so its size can be read from Python, and minipy's from a three-line C
+so its size can be read from Python, and minipy's from a small C
 program, `tools/lesson16/gcsize.c`:
 
 ```text
@@ -154,34 +151,30 @@ are not the collector's business. CPython's
 @@link cpy Python/gc.c "update_refs(PyGC_Head *containers)"~-1 "    return candidates;"~+1@@
 and
 @@link cpy Python/gc.c "subtract_refs(PyGC_Head *containers)"~-1 +12@@
-are the same two loops, with a check that no count it copies is 0: a
-container with a count of 0 should have been freed already.
+are the same two loops, with an assertion that no count it copies is 0:
+a container with a count of 0 should have been freed already.
 
 The third pass decides:
 
 ```c
 @@code minipy src/gc.c "/* o is referred to by a container" "        g = next;"~+2@@```
 
-`move_unreachable()` walks the tracked list once, in order. A container
-with `gc_refs` above 0 is reachable, and it is traversed with
-`visit_reachable()`, which marks what it refers to. A container with
-`gc_refs` 0 is moved to the unreachable list, but only for now: a
-container further on in the list may turn out to be reachable and refer
-to it. When that happens, `visit_reachable()` moves it back, to the end
-of the tracked list, where the scan will come to it again and traverse
-it in turn. A container the scan has not reached yet only needs its
-`gc_refs` set to 1, and one the scan has already passed has had its
-`collecting` flag cleared and is left alone; that is what stops the
-scan going round a cycle forever. When the scan reaches the end of the
-tracked list, whatever is still in the unreachable list is garbage.
+`move_unreachable()` walks the tracked list once. A container with
+`gc_refs` above 0 is reachable, and `visit_reachable()` marks what it
+refers to. One with `gc_refs` 0 goes to the unreachable list, for now:
+a container further on may turn out to be reachable and refer to it, and
+then `visit_reachable()` moves it back to the end of the tracked list,
+where the scan will come to it again. A container the scan has passed
+has lost its `collecting` flag and is left alone, which keeps the scan
+from going round a cycle forever. What is still in the unreachable list
+at the end is garbage.
 
 CPython's
 @@link cpy Python/gc.c "move_unreachable(PyGC_Head *young, PyGC_Head *unreachable)"~-1 "young->_gc_prev must be last"~+4@@
-does the same with its packed fields: the unreachable flag is a bit in
-`_gc_next`, and the list functions cannot be used while it is set, so it
-unlinks and relinks by hand. Its argument is called `young`, after the
-generation being collected. minipy has no generations and collects every
-tracked container each time; lesson 17 is about why CPython does not.
+does the same with its packed fields, keeping the unreachable flag in a
+bit of `_gc_next`. Its `young` is the generation being collected;
+minipy collects every tracked container each time, and lesson 17 is
+about why CPython does not.
 
 ## A collection, step by step
 
@@ -246,20 +239,17 @@ list. It does not free anything itself:
 ```c
 @@code minipy src/gc.c "/* Each unreachable container in turn" "        hook(GC_KEPT, o, collectable, 0);"~+3@@```
 
-It calls each container's `clear` slot, which drops the container's
-references. That breaks the ring, and then the counts do what they
-always do: in the figure, clearing list #5 gives back its reference to
-list #6, whose count reaches 0, so list #6 is freed, and freeing it
-gives back its reference to list #5. List #5 survives that only because
-`delete_garbage()` holds a reference of its own around the call to
-`clear()`; without it, list #5 would be freed in the middle of its own
-`clear()`. When the collector lets go of that reference, list #5 is
-freed too. Each dealloc takes its container off the unreachable list,
-so the loop ends when the list is empty.
+It calls each container's `clear` slot, and the counts do the rest. In
+the figure, clearing list #5 gives back its reference to list #6, whose
+count reaches 0; list #6's dealloc gives back its reference to list #5. List #5 survives
+that only because `delete_garbage()` holds a reference of its own
+around `clear()`, and is freed when the collector lets go of it. Each
+dealloc takes its container off the unreachable list, so the loop ends
+when the list is empty.
 
 A container that survives its own turn goes back to the tracked list.
 `tests/cycles/collect-kept.py` makes one of each kind, an empty list and
-a tuple, inside a ring held together by a third list:
+a tuple, hanging off a list that holds itself:
 
 ```python
 @@file tests/cycles/collect-kept.py@@```
@@ -284,14 +274,10 @@ lists the steps). minipy's objects run no code as they die.
 
 ## gc.collect() and the end of a program
 
-minipy gets the smallest `gc` module that will do: `import gc` is now a
-statement the parser accepts, with the tree CPython 3.15 gives it,
-
-```text
-@@rec ast.txt@@```
-
-(`is_lazy` is new in 3.15, for `lazy import`), and `gc.collect()` is the
-one thing a program can do with the name. There are no module objects
+minipy gets the smallest `gc` module that will do. The parser accepts
+`import gc`, with the tree CPython 3.15 gives it (`tests/parse/import.py`,
+including 3.15's new `is_lazy` field), and `gc.collect()` is the one
+thing a program can do with the name. There are no module objects
 yet, so the evaluator recognizes the call by its shape, as it does a
 list's `append()`, and anything else is an error:
 
@@ -322,11 +308,10 @@ The cycle programs from lesson 15 now end with nothing alive:
 
 At lesson 15 the same four runs left 3, 3, 6 and 1,000 objects alive.
 
-Does the last collection hide a missing `decref()`, the kind of bug
-lesson 14 was about? It should not: an extra reference is a reference
-from outside the containers, so the container keeps `gc_refs` above 0
-and counts as reachable. `tools/lesson16/ex/leakgc.c` checks, with two
-lists in a ring and one reference too many:
+Does that last collection hide a missing `decref()`, lesson 14's bug?
+It should not: the extra reference comes from outside the containers,
+so it keeps `gc_refs` above 0. `tools/lesson16/ex/leakgc.c`, copied
+into `tests/refbugs/` and built by that folder's make rule, checks:
 
 ```c
 @@file ex/leakgc.c@@```
@@ -342,11 +327,10 @@ lists both lists.
 ```text
 @@rec tests.txt@@```
 
-The tests went from 304 to 320: the new cycle programs, the expected
+The tests went from 304 to 320: the new cycle programs, the
 `--trace-collect` output for `examples/collect.py`, three programs that
-must fail with minipy's errors, and three parser inputs for `import`.
-Every cycle program's `--refs` report must now say that no object is
-left. `make compare-run` runs 116 programs, 104 with the same output as
+must fail, and three parser inputs for `import`. Every cycle program's
+`--refs` report must now say that no object is left. `make compare-run` runs 116 programs, 104 with the same output as
 CPython and 12 that differ on purpose (the three new ones because
 minipy has no modules). `make check` runs everything again under
 AddressSanitizer and with the debug build, whose total of references
@@ -416,13 +400,11 @@ the parser changed; it reported no difference.
    to the tracked list, though it is garbage, and what frees it?
 
    {{< answer >}}
-   `delete_garbage()` takes the unreachable containers in list order, and
-   the tuple comes before list #3. It has no `clear` slot, so its turn
-   changes nothing, and it is still alive at the end of it, held by list
-   #3. Clearing list #3 then gives back its reference to the tuple, and
-   the tuple's count reaches 0; its dealloc takes it off the tracked
-   list, gives back its reference to list #1, and list #1 is freed too.
-   The caption of frame 16 lists all three.
+   The tuple comes before list #3 in the unreachable list, and has no
+   `clear` slot, so its turn changes nothing and list #3 still holds it.
+   Clearing list #3 gives back that reference; the tuple's count reaches
+   0, and its dealloc gives back its reference to list #1, which is
+   freed too. Frame 16's caption lists all three.
    {{< /answer >}}
 
 ## Sources
