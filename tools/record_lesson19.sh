@@ -33,14 +33,15 @@ run() {  # run CMD: append "$ CMD" and its stdout and stderr to $F
 
 ./minipy --trace-pool examples/pool.py > "$OUT/trace.json"
 F=$OUT/cpython.txt
-run "python3 -c 'import sys; sys._debugmallocstats()' 2>&1 | grep -E 'threshold|^class|^ {4}[0-3] |arena|pools \\*|headers'"
+run "python3 -c 'import sysconfig as s; print([s.get_config_var(v) for v in (\"WITH_PYMALLOC\", \"WITH_MIMALLOC\", \"Py_GIL_DISABLED\")])'"
+run "python3 -c 'import sys; sys._debugmallocstats()' 2>&1 | grep -E 'threshold|^class|^ {4}[0-3] |arena|pools \\*|headers|^Total'"
 F=$OUT/mimalloc.txt
 run "PYTHONMALLOC=mimalloc python3 -c 'import sys; sys._debugmallocstats()' 2>&1 | head -n 8"
 run "PYTHONMALLOC=malloc python3 -c 'import sys; sys._debugmallocstats()' 2>&1 | grep -c 'size classes'"
 F=$OUT/uaf.txt
 run "make -s refbugs"
-run "ASAN_OPTIONS=abort_on_error=0 MINIPY_MALLOC=malloc tests/refbugs/uaf-asan 2>&1 | grep -E 'ERROR|^READ|^freed|^previously|^ +#[0-4] '"
-run "ASAN_OPTIONS=abort_on_error=0 tests/refbugs/uaf-asan 2>&1 | grep -E 'ERROR|^READ|^freed|^previously|^ +#[0-4] '"
+run "ASAN_OPTIONS=abort_on_error=0 MINIPY_MALLOC=malloc tests/refbugs/uaf-asan 2>&1 | grep -E 'ERROR|^READ|^freed|^ +#[0-3] ' | head -n 11"
+run "ASAN_OPTIONS=abort_on_error=0 tests/refbugs/uaf-asan 2>&1 | grep -E 'ERROR|^READ|^freed|^ +#[0-3] ' | head -n 11"
 F=$OUT/alloc.txt
 run /usr/bin/time -p ./minipy --alloc-stats ex/churn.py
 run MINIPY_MALLOC=malloc /usr/bin/time -p ./minipy --alloc-stats ex/churn.py
