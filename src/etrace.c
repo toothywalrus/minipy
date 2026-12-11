@@ -347,17 +347,18 @@ static void frame(ETrace *tr, const Eval *ev, const char *caption, const EStep *
     }
 
     fputs("],\n \"rows\": [{\"label\": ", out);
-    json_cstr(out, ev->nvars ? "variables" : "variables: none yet");
+    json_cstr(out, eval_had_vars(ev) ? "variables" : "variables: none yet");
     fputs(", \"items\": [", out);
-    for (int i = 0; i < ev->nvars; i++) {
-        if (!ev->vars[i].value)
-            continue;
+    int64_t pos = 0;
+    const char *vname;
+    Object *value;
+    for (int i = 0; eval_next_var(ev, &pos, &vname, &value); i++) {
         char v[40];
-        value_text(v, sizeof v, ev->vars[i].value);
-        snprintf(buf, sizeof buf, "%s = %s", ev->vars[i].name, v);
+        value_text(v, sizeof v, value);
+        snprintf(buf, sizeof buf, "%s = %s", vname, v);
         fputs(i ? ", {\"t\": " : "{\"t\": ", out);
         json_cstr(out, buf);
-        fputs(tr->changed && strcmp(tr->changed, ev->vars[i].name) == 0 ? ", \"c\": \"new\"}" : "}", out);
+        fputs(tr->changed && strcmp(tr->changed, vname) == 0 ? ", \"c\": \"new\"}" : "}", out);
     }
     fputs("]},\n   {\"label\": ", out);
     json_cstr(out, tr->nprinted ? "printed" : "printed: nothing yet");

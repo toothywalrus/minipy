@@ -4,7 +4,9 @@
  * tuple, a bool, None, NotImplemented or a type. eval() returns a new reference, which the
  * caller must give back with decref() when it is done with the value.
  * What an operator does is up to the operands' types: the evaluator hands
- * the operands to binary_op(), rich_compare() or is_true(). Before
+ * the operands to binary_op(), rich_compare() or is_true(). The variables
+ * are entries in a dict object, globals, whose keys are str objects made
+ * once per name (Eval.names). Before
  * anything runs, eval_check() rejects the parts of the tree the evaluator
  * cannot run yet, the way CPython compiles a whole file before running any
  * of it.
@@ -46,23 +48,25 @@ typedef struct {
 
 typedef void (*EvalHook)(void *ctx, const Eval *ev, const EStep *step);
 
-/* A global variable, which owns a reference to its value. Lookup is a
-   linear search; CPython keeps globals in a dict, which minipy will have in
-   lesson 11. */
+/* A name the program uses, and the str object that is its key in the
+   globals dict. eval_check() makes one str per distinct name, before the
+   program runs, as CPython's compiler puts each name once in the code
+   object's co_names; every use of the name then reaches the dict with
+   that same object, so the dict's search finds it by identity. */
 typedef struct {
     const char *name;
-    Object *value;
-} Var;
+    Object *key;                /* a str; the table owns a reference */
+} EName;
 
 struct Eval {
     FILE *out;                  /* where print() writes; NULL: nowhere */
-    Var *vars;
-    int nvars, cap;
-
+    Object *globals;            /* a dict: name (str) -> value */
+    EName *names;
+    int nnames, names_cap;
     const char *error;          /* set once; evaluation stops */
     char error_buf[400];
     int error_line, error_col;
-
+    bool trace_globals;         /* let dict_hook see the globals dict's steps */
     EvalHook hook;              /* optional, for --trace-eval */
     void *hook_ctx;
 };
@@ -71,5 +75,11 @@ void eval_init(Eval *ev, FILE *out);
 bool eval_check(Eval *ev, const Module *m);     /* false, with ev->error set */
 bool eval_module(Eval *ev, const Module *m);    /* false on a runtime error */
 void eval_free(Eval *ev);    /* releases the variables' references */
+
+/* The variables, for the tracers: in the order the dict keeps them (first
+   assignment, a deleted one moving to the end if assigned again). *pos
+   starts at 0; name and value are borrowed. */
+bool eval_next_var(const Eval *ev, int64_t *pos, const char **name, Object **value);
+bool eval_had_vars(const Eval *ev);     /* whether any was ever assigned */
 
 #endif

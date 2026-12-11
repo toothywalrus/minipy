@@ -1,0 +1,1 @@
+tests/run/err-del-shadow.py:6:5: error: NameError: name 'int' is not defined

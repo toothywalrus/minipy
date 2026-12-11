@@ -14,11 +14,83 @@
 
 #include "eval.h"
 
+/* The interpreter's own objects, the globals dict and the names' strs,
+   are made before the program runs and freed after it, between these two
+   calls: like the static types, they are left out of the counts that
+   --refs prints, and out of the tracers' hooks, which describe the
+   program's own objects. */
+typedef struct {
+    int64_t created, freed;
+    void (*object)(Object *, bool);
+    void (*str)(const StrStep *);
+    void (*dict)(const DictStep *);
+} Quiet;
+
+static Quiet quiet_begin(void)
+{
+    Quiet q = { objects_created, objects_freed, object_hook, str_hook, dict_hook };
+    object_hook = NULL;
+    str_hook = NULL;
+    dict_hook = NULL;
+    return q;
+}
+
+static void quiet_end(Quiet q)
+{
+    objects_created = q.created;
+    objects_freed = q.freed;
+    object_hook = q.object;
+    str_hook = q.str;
+    dict_hook = q.dict;
+}
+
+/* The globals dict's own work, finding a name's slot and hashing its key,
+   is not the program's: --trace-dict and --trace-str leave it out, unless
+   ev->trace_globals asks for the dict's steps (--trace-names). */
+typedef struct {
+    void (*str)(const StrStep *);
+    void (*dict)(const DictStep *);
+} Hooks;
+
+/* The value a name has now, borrowed, or NULL, read without any hook: the
+   tracers want the old value of a variable that is stored or deleted, but
+   CPython's STORE_NAME and DELETE_NAME make one search, not two. */
+static Object *peek(const Eval *ev, Object *key)
+{
+    Hooks h = { str_hook, dict_hook };
+    str_hook = NULL;
+    dict_hook = NULL;
+    Object *v = NULL;
+    if (dict_getitem_ref(ev->globals, key, &v) == 1)
+        decref(v);              /* the dict still holds it */
+    str_hook = h.str;
+    dict_hook = h.dict;
+    return v;
+}
+
+static Hooks globals_begin(const Eval *ev)
+{
+    Hooks h = { str_hook, dict_hook };
+    str_hook = NULL;
+    if (!ev->trace_globals)
+        dict_hook = NULL;
+    return h;
+}
+
+static void globals_end(Hooks h)
+{
+    str_hook = h.str;
+    dict_hook = h.dict;
+}
+
 void eval_init(Eval *ev, FILE *out)
 {
     memset(ev, 0, sizeof *ev);
     ev->out = out;
     objects_init();
+    Quiet q = quiet_begin();
+    ev->globals = dict_new();
+    quiet_end(q);
 }
 
 static void step(Eval *ev, EStep s)
@@ -31,15 +103,73 @@ static void step(Eval *ev, EStep s)
    their values; objects nothing else refers to are freed. */
 void eval_free(Eval *ev)
 {
-    for (int i = 0; i < ev->nvars; i++) {
-        Object *v = ev->vars[i].value;
-        ev->vars[i].value = NULL;
+    int64_t pos = 0;
+    Object *key, *v;
+    while (dict_next(ev->globals, &pos, &key, &v)) {
+        const char *name = NULL;
+        for (int i = 0; i < ev->nnames && !name; i++)
+            if (ev->names[i].key == key)
+                name = ev->names[i].name;
+        /* Each variable is deleted from the dict in turn, and the dict's
+           reference to its value given back. */
+        incref(v);
+        Hooks h = globals_begin(ev);
+        object_delitem(ev->globals, key);
+        globals_end(h);
         decref(v);
-        step(ev, (EStep){ .kind = ESTEP_STORE, .name = ev->vars[i].name, .old = v });
+        step(ev, (EStep){ .kind = ESTEP_STORE, .name = name, .old = v });
     }
-    free(ev->vars);
-    ev->vars = NULL;
-    ev->nvars = ev->cap = 0;
+    Quiet q = quiet_begin();
+    decref(ev->globals);
+    for (int i = 0; i < ev->nnames; i++)
+        decref(ev->names[i].key);
+    quiet_end(q);
+    free(ev->names);
+    ev->globals = NULL;
+    ev->names = NULL;
+    ev->nnames = ev->names_cap = 0;
+}
+
+bool eval_next_var(const Eval *ev, int64_t *pos, const char **name, Object **value)
+{
+    Object *key;
+    if (!ev->globals || !dict_next(ev->globals, pos, &key, value))
+        return false;
+    *name = "?";
+    for (int i = 0; i < ev->nnames; i++)
+        if (ev->names[i].key == key)
+            *name = ev->names[i].name;
+    return true;
+}
+
+bool eval_had_vars(const Eval *ev)
+{
+    return ev->globals && ((const DictObject *)ev->globals)->keys != NULL;
+}
+
+/* The name's str object, made once for all its uses: the evaluator's
+   stand-in for CPython's co_names. The node keeps its number, so that
+   running the program finds the key without comparing C strings. */
+static void intern_name(Eval *ev, const Expr *e)
+{
+    int ix = 0;
+    while (ix < ev->nnames && strcmp(ev->names[ix].name, e->v.Name.id) != 0)
+        ix++;
+    if (ix == ev->nnames) {
+        if (ev->nnames == ev->names_cap) {
+            ev->names_cap = ev->names_cap ? 2 * ev->names_cap : 16;
+            ev->names = realloc(ev->names, sizeof *ev->names * (size_t)ev->names_cap);
+            if (!ev->names) {
+                perror("minipy");
+                exit(2);
+            }
+        }
+        Quiet q = quiet_begin();
+        Object *key = str_from_utf8(e->v.Name.id, (int64_t)strlen(e->v.Name.id));
+        quiet_end(q);
+        ev->names[ev->nnames++] = (EName){ e->v.Name.id, key };
+    }
+    ((Expr *)e)->v.Name.ix = ix + 1;   /* the tree is the evaluator's to annotate */
 }
 
 /* Report an error at a node's position; only the first one is kept. */
@@ -140,6 +270,7 @@ static bool check_expr(Eval *ev, const Expr *e)
             strcmp(e->v.Name.id, "type") != 0)
             return fail(ev, e->pos, "functions are not objects yet: %s can only be called",
                         e->v.Name.id);
+        intern_name(ev, e);
         return true;
     case Call_kind:
         if (e->v.Call.keywords.n)
@@ -190,11 +321,11 @@ static bool check_target(Eval *ev, const Expr *t)
         return fail(ev, t->pos, "only names and subscripts can be assigned to yet");
     if (is_function(t->v.Name.id))
         return fail(ev, t->pos, "assigning to '%s' is not supported yet", t->v.Name.id);
+    intern_name(ev, t);
     return true;
 }
 
-/* del t: an item, or a tuple or list of targets. A name is a variable,
-   and variables are not in a dict until lesson 12. */
+/* del t: a name, an item, or a tuple or list of targets. */
 static bool check_del_target(Eval *ev, const Expr *t)
 {
     switch (t->kind) {
@@ -208,7 +339,10 @@ static bool check_del_target(Eval *ev, const Expr *t)
         return true;
     }
     case Name_kind:
-        return fail(ev, t->pos, "deleting a variable is not supported yet");
+        if (is_function(t->v.Name.id))
+            return fail(ev, t->pos, "deleting '%s' is not supported yet", t->v.Name.id);
+        intern_name(ev, t);
+        return true;
     default:
         return fail(ev, t->pos, "attributes are not supported yet");
     }
@@ -274,37 +408,59 @@ bool eval_check(Eval *ev, const Module *m)
 
 /* ----------------------------------------------------------- variables */
 
-static Var *lookup(Eval *ev, const char *name)
+static Object *raise(Eval *ev, Pos pos);
+
+static Object *name_key(const Eval *ev, const Expr *e)
 {
-    for (int i = 0; i < ev->nvars; i++)
-        if (strcmp(ev->vars[i].name, name) == 0)
-            return &ev->vars[i];
-    return NULL;
+    return ev->names[e->v.Name.ix - 1].key;
 }
 
-/* Bind name to value. The variable takes over the caller's reference, and
-   gives back the one it held before. */
-static void store(Eval *ev, const char *name, Object *value)
+/* Bind the name to value in the globals dict, as CPython's STORE_NAME
+   does at module level. The dict takes its own reference; the caller's
+   is given back here, so the variable ends up owning exactly one. */
+static bool store(Eval *ev, const Expr *target, Object *value)
 {
-    Var *v = lookup(ev, name);
-    if (!v) {
-        if (ev->nvars == ev->cap) {
-            ev->cap = ev->cap ? 2 * ev->cap : 16;
-            ev->vars = realloc(ev->vars, sizeof *ev->vars * (size_t)ev->cap);
-            if (!ev->vars) {
-                perror("minipy");
-                exit(2);
-            }
-        }
-        v = &ev->vars[ev->nvars++];
-        v->name = name;
-        v->value = NULL;
-    }
-    Object *old = v->value;
-    v->value = value;
+    Object *key = name_key(ev, target), *old = peek(ev, key);
     if (old)
+        incref(old);            /* so the step can name it, freed or not */
+    Hooks h = globals_begin(ev);
+    int r = dict_setitem(ev->globals, key, value);
+    globals_end(h);
+    if (r < 0) {
+        decref(value);
+        if (old)
+            decref(old);
+        raise(ev, target->pos);   /* not reached: a str always hashes */
+        return false;
+    }
+    decref(value);
+    if (old)
+        decref(old);            /* the old value, which the dict let go of */
+    step(ev, (EStep){ .kind = ESTEP_STORE, .name = ev->names[target->v.Name.ix - 1].name,
+                      .value = value, .old = old });
+    return true;
+}
+
+/* del name: CPython's DELETE_NAME, with its NameError if the name is not
+   in the dict. The tracers see it as a store of nothing. */
+static bool delete_name(Eval *ev, const Expr *target)
+{
+    Object *key = name_key(ev, target), *old = peek(ev, key);
+    if (!old)
+        return fail(ev, target->pos, "NameError: name '%s' is not defined", target->v.Name.id);
+    incref(old);
+    Hooks h = globals_begin(ev);
+    int r = object_delitem(ev->globals, key);
+    globals_end(h);
+    if (r < 0) {
         decref(old);
-    step(ev, (EStep){ .kind = ESTEP_STORE, .name = name, .value = value, .old = old });
+        raise(ev, target->pos);
+        return false;
+    }
+    decref(old);
+    step(ev, (EStep){ .kind = ESTEP_STORE, .name = ev->names[target->v.Name.ix - 1].name,
+                      .old = old });
+    return true;
 }
 
 /* The names a program can use without assigning them: the types, and
@@ -617,9 +773,14 @@ static Object *eval_inner(Eval *ev, const Expr *e)
             return r ? r : raise(ev, e->pos);
         }
     case Name_kind: {
-        Var *var = lookup(ev, e->v.Name.id);
-        if (var)
-            return incref(var->value);
+        Object *v;
+        Hooks h = globals_begin(ev);
+        int r = dict_getitem_ref(ev->globals, name_key(ev, e), &v);
+        globals_end(h);
+        if (r < 0)
+            return raise(ev, e->pos);
+        if (v)
+            return v;
         Object *t = builtin(e->v.Name.id);
         if (t)
             return incref(t);
@@ -790,6 +951,8 @@ static bool store_item(Eval *ev, const Expr *t, Object *v)
    compiles it. */
 static bool del_target(Eval *ev, const Expr *t)
 {
+    if (t->kind == Name_kind)
+        return delete_name(ev, t);
     if (t->kind == Tuple_kind || t->kind == List_kind) {
         ExprList l = t->kind == Tuple_kind ? t->v.Tuple.elts : t->v.List.elts;
         for (int i = 0; i < l.n; i++)
@@ -870,7 +1033,11 @@ static Flow exec_inner(Eval *ev, const Stmt *s)
             const Expr *t = s->v.Assign.targets.items[i];
             bool last = i == s->v.Assign.targets.n - 1;
             if (t->kind == Name_kind) {
-                store(ev, t->v.Name.id, last ? v : incref(v));
+                if (!store(ev, t, last ? v : incref(v))) {
+                    if (!last)
+                        decref(v);
+                    return FLOW_ERROR;
+                }
                 continue;
             }
             if (!store_item(ev, t, v)) {
@@ -898,8 +1065,7 @@ static Flow exec_inner(Eval *ev, const Stmt *s)
         decref(v);
         if (!r)
             return FLOW_ERROR;
-        store(ev, target->v.Name.id, r);
-        return FLOW_NEXT;
+        return store(ev, target, r) ? FLOW_NEXT : FLOW_ERROR;
     }
     case If_kind:
         if (!test(ev, s->v.If.test, &t))

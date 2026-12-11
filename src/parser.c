@@ -451,6 +451,7 @@ static Expr *atom(Parser *p)
         advance(p);
         Expr *e = new_expr(p, Name_kind, t);
         e->v.Name.id = arena_strndup(p->arena, t.start, (size_t)t.len);
+        e->v.Name.ix = 0;
         return e;
     case TOK_NUMBER:
         decide(p, "atom", "a Constant");

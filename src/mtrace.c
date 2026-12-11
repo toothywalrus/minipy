@@ -37,6 +37,8 @@ static void short_repr(const Object *o, char *buf, size_t size, size_t max_chars
 static void on_dict(const DictStep *s)
 {
     MTrace *tr = tracing;
+    if (tr->globals && s->dict != tr->globals)
+        return;
     if (tr->nevents == MTRACE_EVENTS) {
         tr->dropped++;
         return;
@@ -88,9 +90,12 @@ static void names_of(const Eval *ev, const Object *o, char *buf, size_t size, bo
 {
     size_t n = 0;
     buf[0] = '\0';
-    for (int i = 0; i < ev->nvars && n < size; i++)
-        if (ev->vars[i].value == o) {
-            n += (size_t)snprintf(buf + n, size - n, "%s%s", n ? ", " : "", ev->vars[i].name);
+    int64_t pos = 0;
+    const char *vname;
+    Object *value;
+    while (n < size && eval_next_var(ev, &pos, &vname, &value))
+        if (value == o) {
+            n += (size_t)snprintf(buf + n, size - n, "%s%s", n ? ", " : "", vname);
             if (first)
                 return;
         }
@@ -329,7 +334,7 @@ static void row(MTrace *tr, const Eval *ev, const Object *o, bool first)
     char names[128];
     names_of(ev, o, names, sizeof names, false);
     fputs(first ? "{\"label\": " : ",\n   {\"label\": ", out);
-    json_cstr(out, names);
+    json_cstr(out, tr->globals ? "globals" : names);
     fputs(", \"sub\": \"dict\", \"fields\": [", out);
     ifield(out, true, "refcnt", o->refcnt, was && was->refcnt != o->refcnt);
     fputs(", {\"n\": \"type\", \"v\": \"dict\"}", out);
@@ -439,15 +444,26 @@ static void frame(MTrace *tr, const Eval *ev)
     json_cstr(out, caption);
     fputs(",\n \"rows\": [", out);
     bool first = true;
-    for (int i = 0; i < ev->nvars; i++) {
-        const Object *o = ev->vars[i].value;
+    if (tr->globals) {
+        row(tr, ev, tr->globals, true);
+        fputs("]}", out);
+        return;
+    }
+    const Object *drawn[64];    /* objects drawn already: another name for one is skipped */
+    int ndrawn = 0;
+    int64_t pos = 0;
+    const char *vname;
+    Object *value;
+    while (eval_next_var(ev, &pos, &vname, &value)) {
+        const Object *o = value;
         if (!o || o->type != &Dict_Type)
             continue;
-        bool drawn = false;     /* another name for a dict already drawn */
-        for (int j = 0; j < i; j++)
-            drawn = drawn || ev->vars[j].value == o;
-        if (drawn)
+        bool seen = false;
+        for (int j = 0; j < ndrawn; j++)
+            seen = seen || drawn[j] == o;
+        if (seen || ndrawn == 64)
             continue;
+        drawn[ndrawn++] = o;
         row(tr, ev, o, first);
         first = false;
     }
@@ -463,6 +479,12 @@ void mtrace_begin(MTrace *tr, FILE *out, const char *src)
     dict_hook = on_dict;
     object_hook = on_object;
     fputs("{\"frames\": [\n", out);
+}
+
+void mtrace_begin_names(MTrace *tr, FILE *out, const char *src, const Eval *ev)
+{
+    mtrace_begin(tr, out, src);
+    tr->globals = ev->globals;
 }
 
 void mtrace_eval_step(void *ctx, const Eval *ev, const EStep *s)

@@ -61,9 +61,12 @@ static void names_of(const Eval *ev, const Object *o, char *buf, size_t size, bo
 {
     size_t n = 0;
     buf[0] = '\0';
-    for (int i = 0; i < ev->nvars && n < size; i++)
-        if (ev->vars[i].value == o) {
-            n += (size_t)snprintf(buf + n, size - n, "%s%s", n ? ", " : "", ev->vars[i].name);
+    int64_t pos = 0;
+    const char *vname;
+    Object *value;
+    while (n < size && eval_next_var(ev, &pos, &vname, &value))
+        if (value == o) {
+            n += (size_t)snprintf(buf + n, size - n, "%s%s", n ? ", " : "", vname);
             if (first)
                 return;
         }
@@ -280,15 +283,21 @@ static void frame(LTrace *tr, const Eval *ev)
     json_cstr(out, caption);
     fputs(",\n \"rows\": [", out);
     bool first = true;
-    for (int i = 0; i < ev->nvars; i++) {
-        const Object *o = ev->vars[i].value;
+    const Object *drawn[64];    /* objects drawn already: another name for one is skipped */
+    int ndrawn = 0;
+    int64_t pos = 0;
+    const char *vname;
+    Object *value;
+    while (eval_next_var(ev, &pos, &vname, &value)) {
+        const Object *o = value;
         if (!o || !(is_list(o) || is_tuple(o)))
             continue;
-        bool drawn = false;     /* another name for an object already drawn */
-        for (int j = 0; j < i; j++)
-            drawn = drawn || ev->vars[j].value == o;
-        if (drawn)
+        bool seen = false;
+        for (int j = 0; j < ndrawn; j++)
+            seen = seen || drawn[j] == o;
+        if (seen || ndrawn == 64)
             continue;
+        drawn[ndrawn++] = o;
         row(tr, ev, o, first);
         first = false;
     }

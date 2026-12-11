@@ -218,17 +218,18 @@ static void frame(HTrace *tr, const Eval *ev, const char *text, const Object *on
 
     fputs(",\n \"rows\": [{\"label\": \"variables\", \"items\": [", out);
     bool first = true;
-    for (int i = 0; i < ev->nvars; i++) {
-        if (!ev->vars[i].value)
-            continue;
+    int64_t pos = 0;
+    const char *vname;
+    Object *value;
+    while (eval_next_var(ev, &pos, &vname, &value)) {
         char id[40], title[40];
-        fprintf(out, "%s{\"id\": \"v-%s\", \"title\": ", first ? "" : ", ", ev->vars[i].name);
-        json_cstr(out, ev->vars[i].name);
-        if (name_of(tr, ev->vars[i].value, false, id, title, sizeof id)) {
+        fprintf(out, "%s{\"id\": \"v-%s\", \"title\": ", first ? "" : ", ", vname);
+        json_cstr(out, vname);
+        if (name_of(tr, value, false, id, title, sizeof id)) {
             fputs(", \"to\": ", out);
             json_cstr(out, id);
         }
-        bool changed = tr->changed && strcmp(tr->changed, ev->vars[i].name) == 0;
+        bool changed = tr->changed && strcmp(tr->changed, vname) == 0;
         fputs(changed ? ", \"c\": \"new\"}" : "}", out);
         first = false;
     }

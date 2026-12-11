@@ -1,4 +1,4 @@
-/* --trace-dict: how dicts keep their keys, as JSON in the shape of the
+/* --trace-dict and --trace-names: how dicts keep their keys, as JSON in the shape of the
  * course's "pyc-dict" step-through widget. A frame is drawn after each
  * top-level statement that makes, reads or changes a dict, or assigns a
  * name: for each dict a variable names, its header, its keys object's
@@ -44,9 +44,13 @@ typedef struct {
     MSeen seen[MTRACE_OBJECTS]; /* how each dict looked in the last frame */
     int nseen;
     int frames;
+    const Object *globals;      /* --trace-names: draw only this dict, the
+                                   variables, and only its steps */
 } MTrace;
 
 void mtrace_begin(MTrace *tr, FILE *out, const char *src);
+/* --trace-names: the same, for the dict that holds the variables. */
+void mtrace_begin_names(MTrace *tr, FILE *out, const char *src, const Eval *ev);
 void mtrace_eval_step(void *ctx, const Eval *ev, const EStep *step);
 void mtrace_end(MTrace *tr, const Eval *ev);
 

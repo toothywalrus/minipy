@@ -53,7 +53,9 @@ struct Expr {
         struct { ConstKind kind; const char *s; int len; double f; } Constant;
         struct { Expr *value; const char *attr; ExprContext ctx; } Attribute;
         struct { Expr *value, *slice; ExprContext ctx; } Subscript;
-        struct { const char *id; ExprContext ctx; } Name;
+        struct { const char *id; ExprContext ctx;
+                 int ix; } Name;    /* the evaluator's: 1 + the name's number in
+                                       Eval.names once eval_check() has seen it */
         struct { ExprList elts; ExprContext ctx; } List;
         struct { ExprList elts; ExprContext ctx; } Tuple;
         struct { Expr *lower, *upper, *step; } Slice;     /* each may be NULL */

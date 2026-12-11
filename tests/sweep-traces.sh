@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 runs=0 bad=0
 for f in tests/run/*.py examples/*.py; do
     for m in --trace-eval --trace-heap --trace-ops --trace-int --trace-str --trace-list \
-             --trace-dict; do
+             --trace-dict --trace-names; do
         runs=$((runs + 1))
         "$MINIPY" "$m" "$f" > "$tmp/out" 2> "$tmp/err"
         st=$?

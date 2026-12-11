@@ -9,7 +9,8 @@ tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
 `--trace-decide`, NAME.eval.json from `--trace-eval`, NAME.heap.json from
 `--trace-heap`, NAME.ops.json from `--trace-ops`, NAME.int.json from
 `--trace-int`, NAME.str.json from `--trace-str`, NAME.list.json from
-`--trace-list`, NAME.dict.json from `--trace-dict`) on examples/NAME.py.
+`--trace-list`, NAME.dict.json from `--trace-dict`, NAME.names.json from
+`--trace-names`) on examples/NAME.py.
 A NAME.err left over from an input that no longer fails is reported, not
 removed. Review the diff before committing.
 """
@@ -21,7 +22,8 @@ import sys
 MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-decide",
          ".eval": "--trace-eval", ".heap": "--trace-heap", ".ops": "--trace-ops",
          ".int": "--trace-int", ".str": "--trace-str",
-         ".list": "--trace-list", ".dict": "--trace-dict"}
+         ".list": "--trace-list", ".dict": "--trace-dict",
+         ".names": "--trace-names"}
 
 
 def main():

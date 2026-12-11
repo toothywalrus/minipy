@@ -1,0 +1,1 @@
+tests/run/err-del-unassigned.py:1:5: error: NameError: name 'never' is not defined

@@ -6,12 +6,12 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-11` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-12` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
 and the types themselves. Operators, comparisons and truth are found in slots on
-the operands' types.
+the operands' types, and the variables are entries in a dict.
 
 ## Build and test
 
@@ -49,6 +49,7 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-str examples/strings.py      # strs built and hashed
 ./minipy --trace-list examples/lists.py       # lists growing, and a tuple
 ./minipy --trace-dict examples/dicts.py       # a dict's index table and entries
+./minipy --trace-names examples/names.py      # the dict that holds the variables
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -205,9 +206,9 @@ with equal values, in any order), `repr()` (a dict inside itself shows as
 `TypeError` for an unhashable key. Not done yet: the methods
 (`d.get()`, `d.items()`), iteration, `|`, and dict comprehensions.
 
-`del` deletes items: `del xs[i]`, `del d[k]`, and several at once
-(`del a[0], b[1]`); the parser accepts any target, and the evaluator
-refuses `del name` (variables are not in a dict yet) and attributes.
+`del` deletes variables and items: `del x`, `del xs[i]`, `del d[k]`, and
+several at once (`del a, b[1]`); the parser accepts any target, and the
+evaluator refuses attributes.
 
 `hash()` works for ints, floats, bools, strs, tuples of hashable items,
 `None` and the types; a list is unhashable, as in CPython. Ints
@@ -227,7 +228,15 @@ do, not toward zero as C's do; `>>` of a negative number rounds down too.
 Statements: expression statements, `print(...)` with positional
 arguments, assignment to names and to list items (`a = b = 1`, `xs[0] = 1`),
 augmented assignment to a name or an item, `del` of items, `if`/`elif`/`else`, `while`/`else`, `break`, `continue` and `pass`.
-Variables are global; there are no functions yet.
+Variables are global; there are no functions yet. They are entries in a
+dict, as a module's are in CPython (its `globals()`): the key is a str
+object made once for each name the program uses, before it runs, as
+CPython's compiler puts each name once in a code object's `co_names`, and
+each use of the name finds its entry with that same object. Storing a
+name is `dict_setitem()`, as CPython's `STORE_NAME` is `PyDict_SetItem()`;
+reading one searches the dict, then, for a name not in it, the names that
+need no assignment (the types and `NotImplemented`); `del x` deletes the
+entry, with CPython's `NameError` if there is none.
 
 Errors while running stop the program with
 `FILE:LINE:COLUMN: error: NAME: MESSAGE`, after the output printed so far:
@@ -261,8 +270,8 @@ Refused before running, with an error: `def` and calls other than
 `print()`, `type()`, `len()`, `str()`, `repr()`, `hash()`, `xs.append()`
 and `xs.pop()`, those functions as values (functions are not objects yet;
 `str` and `type` are also types, and are values), `return`, `...`, set
-displays, other attributes, slices, `@`, `del` of a name or an
-attribute, assignment to
+displays, other attributes, slices, `@`, `del` of an attribute or of
+one of those functions, assignment to
 anything but a name or an item, or to one of those functions' names, int
 literals of more than 4,300 digits (with CPython's message), and `break`, `continue` or `return` outside a loop or
 function, with CPython's messages for those three.
@@ -272,7 +281,9 @@ statement started, an expression's value computed, a variable stored, a
 line printed, a branch taken.
 
 `--refs` runs the program, then prints on stderr how many objects are
-still alive, how many were made and freed, and any static object (`None`,
+still alive, how many were made and freed (not counting the dict of
+variables and the names' strs, which the interpreter makes before the
+program runs and frees after it), and any static object (`None`,
 `True`, `False`, the types) whose count is not back to 1, the reference
 the interpreter holds. Static objects are never freed: a count of one
 that reaches 0 is a bug, and minipy stops with a fatal error. Instances do
@@ -307,7 +318,9 @@ reads or changes a dict, or assigns a name: each dict a variable names,
 with its header, its keys object's header, the index table slot by slot
 and the entries, and a caption saying which slots each search looked at
 and what they held, which slot a new key took, and when and why the
-table was rebuilt.
+table was rebuilt. It leaves out the dict that holds the variables;
+`--trace-names` draws that one alone, a frame per top-level statement,
+with every search a name's use makes.
 
 ## What the parser accepts
 
@@ -367,7 +380,8 @@ the expected `--trace-decide` output, `NAME.eval.json` the expected
 output, `NAME.ops.json` the expected `--trace-ops` output, `NAME.int.json`
 the expected `--trace-int` output, `NAME.str.json` the expected
 `--trace-str` output, `NAME.list.json` the expected `--trace-list`
-output and `NAME.dict.json` the expected `--trace-dict` output. The expected
+output, `NAME.dict.json` the expected `--trace-dict` output and
+`NAME.names.json` the expected `--trace-names` output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -418,7 +432,7 @@ first two it also checks the index table slot by slot, the table's size,
 `ctypes` (the docstring says how).
 
 `make sweep` runs every program in `tests/run` and `examples` through
-each of the evaluator's trace modes (`--trace-eval` to `--trace-dict`)
+each of the evaluator's trace modes (`--trace-eval` to `--trace-names`)
 with the AddressSanitizer build, and fails on a crash or on output that
 is not valid JSON. A trace writes bytes that are not UTF-8, such as
 those `print()` writes for a str with lone surrogates, as `\udcXX`

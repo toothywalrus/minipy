@@ -1,6 +1,6 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 11 it runs programs whose values are objects: ints of any size,
+ * At lesson 12 it runs programs whose values are objects: ints of any size,
  * floats, strs, lists, tuples, dicts, bools, None and types, with operators
  * found in the types' slots.
  *   minipy file.py                run the program
@@ -12,6 +12,7 @@
  *   minipy --trace-str file.py    how strs are built and hashed, as JSON
  *   minipy --trace-list file.py   how lists and tuples hold their items
  *   minipy --trace-dict file.py   how dicts find, add and delete keys
+ *   minipy --trace-names file.py  the dict that holds the variables
  * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
@@ -141,6 +142,7 @@ static int usage(void)
           "       minipy --trace-str FILE.py\n"
           "       minipy --trace-list FILE.py\n"
           "       minipy --trace-dict FILE.py\n"
+          "       minipy --trace-names FILE.py\n"
           "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
@@ -149,7 +151,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 11: dicts.\n", stderr);
+          "This is minipy at lesson 12: variables in a dict.\n", stderr);
     return 2;
 }
 
@@ -229,7 +231,7 @@ static int parse(const char *path, char *src, int len, bool implicit_newline,
 
 typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP, RUN_TRACE_OPS,
                RUN_TRACE_INT, RUN_TRACE_STR,
-               RUN_TRACE_LIST, RUN_TRACE_DICT } RunMode;
+               RUN_TRACE_LIST, RUN_TRACE_DICT, RUN_TRACE_NAMES } RunMode;
 
 /* --refs: what is left once the program is over and its variables are
    gone. Every heap object should have been freed, and every static object
@@ -304,8 +306,13 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
             ev.hook = ltrace_eval_step;
             ev.hook_ctx = &ltr;
         }
-        if (mode == RUN_TRACE_DICT) {
-            mtrace_begin(&mtr, stdout, src);
+        if (mode == RUN_TRACE_DICT || mode == RUN_TRACE_NAMES) {
+            if (mode == RUN_TRACE_NAMES) {
+                mtrace_begin_names(&mtr, stdout, src, &ev);
+                ev.trace_globals = true;
+            } else {
+                mtrace_begin(&mtr, stdout, src);
+            }
             ev.out = NULL;
             ev.hook = mtrace_eval_step;
             ev.hook_ctx = &mtr;
@@ -337,8 +344,9 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
             ltrace_end(&ltr, &ev);
             ev.hook = NULL;
         }
-        if (mode == RUN_TRACE_DICT) {
+        if (mode == RUN_TRACE_DICT || mode == RUN_TRACE_NAMES) {
             mtrace_end(&mtr, &ev);
+            ev.trace_globals = false;
             ev.hook = NULL;
         }
     }
@@ -378,13 +386,14 @@ int main(int argc, char **argv)
     bool trace_str = strcmp(mode, "--trace-str") == 0;
     bool trace_list = strcmp(mode, "--trace-list") == 0;
     bool trace_dict = strcmp(mode, "--trace-dict") == 0;
+    bool trace_names = strcmp(mode, "--trace-names") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
                   strcmp(mode, "--trace-expr") == 0 || strcmp(mode, "--trace-stmt") == 0 ||
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
     if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap && !trace_ops &&
-        !trace_int && !trace_str && !trace_list && !trace_dict)
+        !trace_int && !trace_str && !trace_list && !trace_dict && !trace_names)
         return usage();
 
     const char *path = argv[2];
@@ -401,6 +410,7 @@ int main(int argc, char **argv)
                  : trace_str ? run(path, src, len, implicit_newline, RUN_TRACE_STR)
                  : trace_list ? run(path, src, len, implicit_newline, RUN_TRACE_LIST)
                  : trace_dict ? run(path, src, len, implicit_newline, RUN_TRACE_DICT)
+                 : trace_names ? run(path, src, len, implicit_newline, RUN_TRACE_NAMES)
                  : parser ? parse(path, src, len, implicit_newline, mode)
                           : tokenize(path, src, len, implicit_newline, trace);
     free(src);

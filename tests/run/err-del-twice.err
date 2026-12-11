@@ -1,0 +1,1 @@
+tests/run/err-del-twice.py:3:5: error: NameError: name 'x' is not defined

@@ -30,8 +30,9 @@
 # `minipy --trace-ops examples/NAME.py`, NAME.int.json that of
 # `minipy --trace-int examples/NAME.py`, NAME.str.json that of
 # `minipy --trace-str examples/NAME.py`, NAME.list.json that of
-# `minipy --trace-list examples/NAME.py`, and NAME.dict.json that of
-# `minipy --trace-dict examples/NAME.py`.
+# `minipy --trace-list examples/NAME.py`, NAME.dict.json that of
+# `minipy --trace-dict examples/NAME.py`, and NAME.names.json that of
+# `minipy --trace-names examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -96,6 +97,7 @@ for t in tests/traces/*.json; do
         *.str) mode=--trace-str; name=${name%.str} ;;
         *.list) mode=--trace-list; name=${name%.list} ;;
         *.dict) mode=--trace-dict; name=${name%.dict} ;;
+        *.names) mode=--trace-names; name=${name%.names} ;;
         *) mode=--trace ;;
     esac
     "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null
