@@ -51,6 +51,10 @@ inside it was made first. The last frame comes after minipy has let go
 of the variables, as it does at the end of every run.
 
 {{< steps src="trace.json" widget="pyc-heap" alt="minipy's containers, frame by frame through examples/cycle.py: list #2 made with the item 1; list #3 holding a pointer to list #2; list #2 getting a pointer back to list #3; list #4 also pointing at list #2, whose count is now 3; del a, b leaving c as the only variable and the counts at 2 and 1; c = None freeing list #4 and leaving lists #2 and #3 with a count of 1 each, pointing at each other with no variable pointing at either; and the end of the program, where they are still there." >}}
+`./minipy --trace-gc examples/cycle.py`: a frame after each line, and
+one after the variables are gone. A container no variable reaches is
+marked.
+{{< /steps >}}
 
 Up to line 5 the counts follow the rule from lesson 13: list #2 is
 referred to by `a`, by list #3 and by list #4, and its count is 3. Line
