@@ -1100,7 +1100,7 @@ static Stmt *aug_assignment(Parser *p, Token start, Expr *target, Operator op)
 }
 
 static const char *const unsupported_simple[] = {
-    "global", "nonlocal", "import", "from", "raise", "assert", NULL
+    "global", "nonlocal", "from", "raise", "assert", NULL
 };
 static const char *const unsupported_compound[] = {
     "for", "with", "try", "class", "async", NULL
@@ -1147,8 +1147,40 @@ static Stmt *del_stmt(Parser *p, Token start)
     return s;
 }
 
+/* import_name: 'import' NAME (',' NAME)*, without CPython's dotted names
+   and "as". */
+static Stmt *import_name(Parser *p, Token start)
+{
+    advance(p);
+    Vec names = { 0 };
+    do {
+        if (!at(p, TOK_NAME) || token_is_keyword(&p->tok)) {
+            free(names.items);
+            syntax_error(p);
+            return NULL;
+        }
+        Token name = advance(p);
+        if (at(p, TOK_DOT) || at_keyword(p, "as")) {
+            free(names.items);
+            return unsupported(p, &p->tok, at(p, TOK_DOT) ? "dotted module names are"
+                                                          : "'as' in imports is");
+        }
+        Alias *a = arena_alloc(p->arena, sizeof *a);
+        a->name = arena_strndup(p->arena, name.start, (size_t)name.len);
+        a->pos = (Pos){ name.line, name.col, name.end_line, name.end_col };
+        vec_push(&names, a);
+    } while (accept(p, TOK_COMMA));
+    Stmt *s = new_stmt(p, Import_kind, start);
+    s->v.Import.names.n = names.n;
+    s->v.Import.names.items = arena_alloc(p->arena, sizeof *s->v.Import.names.items * (size_t)names.n);
+    for (int i = 0; i < names.n; i++)
+        s->v.Import.names.items[i] = names.items[i];
+    free(names.items);
+    return s;
+}
+
 /* simple_stmt: pass | break | continue | 'return' [star_expressions] | del_stmt
-              | assignment | augmented assignment | star_expressions */
+              | import_name | assignment | augmented assignment | star_expressions */
 static Stmt *simple_stmt(Parser *p)
 {
     Token start = p->tok;
@@ -1172,6 +1204,10 @@ static Stmt *simple_stmt(Parser *p)
     if (at_keyword(p, "del")) {
         decide(p, "simple_stmt", "a Delete");
         return del_stmt(p, start);
+    }
+    if (at_keyword(p, "import")) {
+        decide(p, "simple_stmt", "an Import");
+        return import_name(p, start);
     }
     if (reject_statement(p, unsupported_simple))
         return NULL;

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gc.h"
 #include "object.h"
 
 static TupleObject *as_tuple(const Object *o)
@@ -17,19 +18,24 @@ static TupleObject *as_tuple(const Object *o)
 
 static TupleObject *tuple_alloc(int64_t n)
 {
-    TupleObject *t = malloc(sizeof *t + (size_t)n * sizeof(Object *));
-    if (!t) {
-        perror("minipy");
-        exit(2);
-    }
+    TupleObject *t = (TupleObject *)gc_alloc(sizeof *t + (size_t)n * sizeof(Object *));
     object_made(&t->base, &Tuple_Type);
     t->size = n;
     t->hash = -1;
     return t;
 }
 
+/* A tuple is tracked only if one of its items is a container, as
+   CPython's PyTuple_Pack() and the like decide with maybe_tracked(): a
+   tuple of ints and strs can never be part of a cycle. Its items are all
+   in place by now, and never change. */
 static Object *tuple_done(TupleObject *t)
 {
+    for (int64_t i = 0; i < t->size; i++)
+        if (is_gc(t->items[i])) {
+            gc_track(&t->base);
+            break;
+        }
     if (object_hook)
         object_hook(&t->base, true);
     if (list_hook)
@@ -49,10 +55,18 @@ static void tuple_dealloc(Object *self)
 {
     if (object_hook)
         object_hook(self, false);
+    gc_untrack(self);
     for (int64_t i = as_tuple(self)->size; i-- > 0;)
         decref(as_tuple(self)->items[i]);
     object_freed(self);
-    free(self);
+    gc_free(self);
+}
+
+static int tuple_traverse(Object *self, VisitFunc visit, void *arg)
+{
+    for (int64_t i = as_tuple(self)->size; i-- > 0;)
+        visit(as_tuple(self)->items[i], arg);
+    return 0;
 }
 
 static char *tuple_repr(Object *self)
@@ -177,11 +191,12 @@ TypeObject Tuple_Type = {
     .dealloc = tuple_dealloc, .repr_alloc = tuple_repr,
     .as_sequence = &tuple_as_sequence, .subscript = tuple_subscript,
     .richcompare = tuple_richcompare, .hash = tuple_hash,
+    .traverse = tuple_traverse,         /* no clear: a tuple cannot change */
 };
 
 #define SLOT(f) { (void (*)(void))f, #f }
 const SlotName tuple_slot_names[] = {
     SLOT(tuple_dealloc), SLOT(tuple_repr), SLOT(tuple_hash), SLOT(tuple_richcompare),
     SLOT(tuple_length), SLOT(tuple_concat), SLOT(tuple_repeat), SLOT(tuple_subscript),
-    SLOT(tuple_contains), { NULL, NULL }
+    SLOT(tuple_contains), SLOT(tuple_traverse), { NULL, NULL }
 };

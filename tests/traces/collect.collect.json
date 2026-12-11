@@ -1,0 +1,133 @@
+{"frames": [
+{"caption": "gc.collect() starts. 5 containers are tracked.",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "update_refs(): each container's gc_refs starts as its refcnt.",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "subtract_refs() traverses the variables' dict, and takes 1 off the gc_refs of each tracked container it refers to. list #3's gc_refs 1 → 0. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0", "c": "new"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "subtract_refs() traverses list #2, and takes 1 off the gc_refs of each tracked container it refers to. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h2", "title": "list #2", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "subtract_refs() traverses list #3, and takes 1 off the gc_refs of each tracked container it refers to. list #2's gc_refs 1 → 0. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0", "c": "new"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "subtract_refs() traverses list #5, and takes 1 off the gc_refs of each tracked container it refers to. list #6's gc_refs 1 → 0. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0", "c": "new"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "subtract_refs() traverses list #6, and takes 1 off the gc_refs of each tracked container it refers to. list #5's gc_refs 1 → 0. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0", "c": "new"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "move_unreachable() comes to the variables' dict: gc_refs 1, so something outside the containers refers to it, and it is reachable. So is everything it refers to. list #3's gc_refs 0 → 1. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1", "c": "new"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "move_unreachable() comes to list #2: gc_refs 0, so only containers refer to it. One the scan has not come to yet may be reachable, so list #2 goes to the unreachable list for now.",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]}]},
+ {"label": "unreachable", "items": [
+  {"id": "h2", "title": "list #2", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 1"}]}]}]},
+{"caption": "move_unreachable() comes to list #3: gc_refs 1, so something outside the containers refers to it, and it is reachable. So is everything it refers to. list #2 goes back from unreachable to the end of the tracked list, with gc_refs 1: the scan will come to it again. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1", "c": "new"}, {"t": "[0] 1"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "move_unreachable() comes to list #5: gc_refs 0, so only containers refer to it. One the scan has not come to yet may be reachable, so list #5 goes to the unreachable list for now.",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 1"}]}]},
+ {"label": "unreachable", "items": [
+  {"id": "h5", "title": "list #5", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]}]}]},
+{"caption": "move_unreachable() comes to list #6: gc_refs 0, so only containers refer to it. One the scan has not come to yet may be reachable, so list #6 goes to the unreachable list for now.",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 1"}]}]},
+ {"label": "unreachable", "items": [
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]}]}]},
+{"caption": "move_unreachable() comes to list #2: gc_refs 1, so something outside the containers refers to it, and it is reachable. So is everything it refers to. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h2", "title": "list #2", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 1"}, {"t": "[0] 1"}]}]},
+ {"label": "unreachable", "items": [
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "gc_refs 0"}, {"t": "[0]", "to": "h5"}]}]}]},
+{"caption": "The scan has reached the end of the tracked list. The 2 containers still in the unreachable list are garbage.",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "[0] 1"}]}]},
+ {"label": "unreachable", "items": [
+  {"id": "h5", "title": "list #5", "fields": [{"t": "refcnt 1"}, {"t": "[0] 2"}, {"t": "[1]", "to": "h6"}]},
+  {"id": "h6", "title": "list #6", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h5"}]}]}]},
+{"caption": "delete_garbage(): list #5's clear slot drops its references, with a reference of the collector's own held meanwhile. Freed by their counts: list #5 and list #6. ",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "[0] 1"}]}]},
+ {"label": "unreachable", "items": [
+  {"id": "h5", "title": "list #5", "c": "gone", "fields": [{"t": "freed"}]},
+  {"id": "h6", "title": "list #6", "c": "gone", "fields": [{"t": "freed"}]}]}]},
+{"caption": "gc.collect() returns 2.",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h0", "title": "variables (dict)", "fields": [{"t": "refcnt 1"}, {"t": "'outer':", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 1"}, {"t": "[0] 1"}]}]},
+ {"label": "unreachable", "items": []}]},
+{"caption": "The program has ended and its variables are gone; minipy collects once more. Freed by their counts: list #2 and list #3. No container is tracked, so there is nothing to do.",
+ "rows": [{"label": "tracked", "items": [
+  {"id": "h2", "title": "list #2", "c": "gone", "fields": [{"t": "freed"}]},
+  {"id": "h3", "title": "list #3", "c": "gone", "fields": [{"t": "freed"}]}]},
+ {"label": "unreachable", "items": []}]}
+]}

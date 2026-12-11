@@ -1,0 +1,11 @@
+Module(
+  body=[
+    Import(
+      names=[
+        alias(name='gc')],
+      is_lazy=0),
+    Import(
+      names=[
+        alias(name='gc'),
+        alias(name='gc')],
+      is_lazy=0)])

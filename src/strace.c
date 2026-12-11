@@ -168,7 +168,7 @@ static void write_stmt(const STrace *tr, const Stmt *s, const char *edge, const 
             leaf(tr, &first, "targets", s->v.Delete.targets.items[i]);
         break;
     case Expr_kind: leaf(tr, &first, "value", s->v.Expr.value); break;
-    case Pass_kind: case Break_kind: case Continue_kind: break;
+    case Pass_kind: case Break_kind: case Continue_kind: case Import_kind: break;
     }
     fputs("]}", out);
 }

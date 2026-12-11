@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gc.h"
 #include "object.h"
 
 void (*list_hook)(const ListStep *step);
@@ -32,9 +33,9 @@ static ListObject *as_list(const Object *o)
 /* An empty list with room for exactly n items. */
 static ListObject *list_alloc(int64_t n)
 {
-    ListObject *l = malloc(sizeof *l);
+    ListObject *l = (ListObject *)gc_alloc(sizeof *l);
     Object **items = n ? malloc((size_t)n * sizeof *items) : NULL;
-    if (!l || (n && !items)) {
+    if (n && !items) {
         perror("minipy");
         exit(2);
     }
@@ -42,6 +43,7 @@ static ListObject *list_alloc(int64_t n)
     l->size = 0;
     l->allocated = n;
     l->items = items;
+    gc_track(&l->base);         /* every list, from the start, as in CPython */
     return l;
 }
 
@@ -124,9 +126,23 @@ static void list_dealloc(Object *self)
 {
     if (object_hook)
         object_hook(self, false);
+    gc_untrack(self);
     list_clear(as_list(self));
     object_freed(self);
-    free(self);
+    gc_free(self);
+}
+
+static int list_traverse(Object *self, VisitFunc visit, void *arg)
+{
+    for (int64_t i = as_list(self)->size; i-- > 0;)
+        visit(as_list(self)->items[i], arg);
+    return 0;
+}
+
+static int list_gc_clear(Object *self)
+{
+    list_clear(as_list(self));
+    return 0;
 }
 
 /* ------------------------------------------------------------- repr() */
@@ -534,6 +550,7 @@ TypeObject List_Type = {
     .dealloc = list_dealloc, .repr_alloc = list_repr,
     .as_sequence = &list_as_sequence, .subscript = list_subscript,
     .ass_subscript = list_ass_subscript, .richcompare = list_richcompare,
+    .traverse = list_traverse, .clear = list_gc_clear,
 };
 
 #define SLOT(f) { (void (*)(void))f, #f }
@@ -541,5 +558,6 @@ const SlotName list_slot_names[] = {
     SLOT(list_dealloc), SLOT(list_repr), SLOT(list_length), SLOT(list_concat),
     SLOT(list_repeat), SLOT(list_inplace_concat), SLOT(list_inplace_repeat),
     SLOT(list_subscript), SLOT(list_ass_subscript), SLOT(list_richcompare), SLOT(list_contains),
+    SLOT(list_traverse), SLOT(list_gc_clear),
     { NULL, NULL }
 };

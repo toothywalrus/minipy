@@ -38,7 +38,7 @@ const char *unary_operator_name(UnaryOperator op) { return unary_names[op]; }
 const char *cmp_operator_name(CmpOperator op) { return cmp_names[op]; }
 static const char *const stmt_names[] = {
     "FunctionDef", "Return", "Assign", "AugAssign", "While", "If", "Expr",
-    "Pass", "Break", "Continue", "Delete",
+    "Pass", "Break", "Continue", "Delete", "Import",
 };
 
 const char *expr_kind_name(ExprKind kind) { return expr_names[kind]; }
@@ -419,6 +419,22 @@ static char *format_stmt(const Stmt *s, int level, int attributes)
     case Expr_kind:
         child(&nd, "value", s->v.Expr.value);
         break;
+    case Import_kind: {
+        /* is_lazy is 3.15's: 1 for PEP 810's "lazy import", which minipy
+           does not parse. */
+        char **items = alloc_items(s->v.Import.names.n);
+        for (int i = 0; i < s->v.Import.names.n; i++) {
+            const Alias *a = s->v.Import.names.items[i];
+            Node an = { .level = item_level(&nd) + 1, .attributes = attributes };
+            bool simple_alias;
+            field(&an, "name", str_repr(a->name, (int)strlen(a->name)), true);
+            position(&an, a->pos);
+            items[i] = finish(&an, "alias", &simple_alias);
+        }
+        list_of(&nd, "names", items, s->v.Import.names.n);
+        prim(&nd, "is_lazy", "0");
+        break;
+    }
     case Pass_kind: case Break_kind: case Continue_kind:
         break;
     }

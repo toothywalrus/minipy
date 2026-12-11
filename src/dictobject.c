@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gc.h"
 #include "object.h"
 
 void (*dict_hook)(const DictStep *step);
@@ -237,14 +238,11 @@ static void key_error(Object *key)
 
 static DictObject *dict_alloc(void)
 {
-    DictObject *d = malloc(sizeof *d);
-    if (!d) {
-        perror("minipy");
-        exit(2);
-    }
+    DictObject *d = (DictObject *)gc_alloc(sizeof *d);
     object_made(&d->base, &Dict_Type);
     d->used = 0;
     d->keys = NULL;
+    gc_track(&d->base);         /* every dict, from the start, as CPython 3.14 on */
     if (object_hook)
         object_hook(&d->base, true);
     return d;
@@ -432,11 +430,8 @@ bool dict_next(const Object *self, int64_t *pos, Object **key, Object **value)
 
 /* The entries in order, each key then its value, as CPython's
    dictkeys_decref() gives them back. */
-static void dict_dealloc(Object *self)
+static void drop_keys(DictKeys *k)
 {
-    if (object_hook)
-        object_hook(self, false);
-    DictKeys *k = as_dict(self)->keys;
     if (k) {
         DictEntry *ep = dict_entries(k);
         for (int64_t i = 0; i < k->nentries; i++)
@@ -446,8 +441,42 @@ static void dict_dealloc(Object *self)
             }
         free(k);
     }
+}
+
+static void dict_dealloc(Object *self)
+{
+    if (object_hook)
+        object_hook(self, false);
+    gc_untrack(self);
+    drop_keys(as_dict(self)->keys);
     object_freed(self);
-    free(self);
+    gc_free(self);
+}
+
+static int dict_traverse(Object *self, VisitFunc visit, void *arg)
+{
+    DictKeys *k = as_dict(self)->keys;
+    if (k) {
+        DictEntry *ep = dict_entries(k);
+        for (int64_t i = 0; i < k->nentries; i++)
+            if (ep[i].key) {
+                visit(ep[i].key, arg);
+                visit(ep[i].value, arg);
+            }
+    }
+    return 0;
+}
+
+/* Empty the dict, as CPython's dict_tp_clear(): the dict is made empty
+   first, then the entries' references given back, since giving one back
+   may free an object that looks at this dict. */
+static int dict_clear(Object *self)
+{
+    DictKeys *k = as_dict(self)->keys;
+    as_dict(self)->keys = NULL;
+    as_dict(self)->used = 0;
+    drop_keys(k);
+    return 0;
 }
 
 static int64_t dict_length(Object *self)
@@ -582,11 +611,13 @@ TypeObject Dict_Type = {
     .as_sequence = &dict_as_sequence, .length = dict_length,
     .subscript = dict_subscript, .ass_subscript = dict_ass_subscript,
     .richcompare = dict_richcompare,
+    .traverse = dict_traverse, .clear = dict_clear,
 };
 
 #define SLOT(f) { (void (*)(void))f, #f }
 const SlotName dict_slot_names[] = {
     SLOT(dict_dealloc), SLOT(dict_repr), SLOT(dict_length), SLOT(dict_subscript),
     SLOT(dict_ass_subscript), SLOT(dict_contains), SLOT(dict_richcompare),
+    SLOT(dict_traverse), SLOT(dict_clear),
     { NULL, NULL }
 };

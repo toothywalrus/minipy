@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "eval.h"
+#include "gc.h"
 
 /* The interpreter's own objects, the globals dict and the names' strs,
    are made before the program runs and freed after it, between these two
@@ -221,6 +222,18 @@ static bool is_method_call(const Expr *e)
     return strcmp(attr, "append") == 0 || strcmp(attr, "pop") == 0;
 }
 
+/* gc.collect(), after import gc: the one function of a module minipy can
+   call. Modules are not objects yet, so the call is recognized by its
+   shape, as the methods are. */
+static bool is_gc_collect(const Expr *e)
+{
+    if (e->kind != Call_kind || e->v.Call.func->kind != Attribute_kind)
+        return false;
+    const Expr *m = e->v.Call.func->v.Attribute.value;
+    return m->kind == Name_kind && strcmp(m->v.Name.id, "gc") == 0 &&
+           strcmp(e->v.Call.func->v.Attribute.attr, "collect") == 0;
+}
+
 static bool is_call_to(const Expr *e, const char *name)
 {
     return e->kind == Call_kind && e->v.Call.func->kind == Name_kind &&
@@ -270,6 +283,9 @@ static bool check_expr(Eval *ev, const Expr *e)
         }
         return true;
     case Name_kind:
+        if (ev->imports_gc && strcmp(e->v.Name.id, "gc") == 0)
+            return fail(ev, e->pos, "modules are not objects yet: gc can only be used "
+                        "as gc.collect()");
         if (is_function(e->v.Name.id) && strcmp(e->v.Name.id, "str") != 0 &&
             strcmp(e->v.Name.id, "type") != 0)
             return fail(ev, e->pos, "functions are not objects yet: %s can only be called",
@@ -282,13 +298,17 @@ static bool check_expr(Eval *ev, const Expr *e)
         if (is_method_call(e))
             return check_expr(ev, e->v.Call.func->v.Attribute.value) &&
                    check_list(ev, e->v.Call.args);
+        if (is_gc_collect(e))
+            return e->v.Call.args.n == 0 ? true
+                 : fail(ev, e->pos, "gc.collect() takes no arguments here");
         if (is_call_to(e, "type") && e->v.Call.args.n != 1)
             return fail(ev, e->pos, "type() takes one argument here");
         if (is_call_to(e, "str") && e->v.Call.args.n > 1)
             return fail(ev, e->pos, "str() takes at most one argument here");
         if (e->v.Call.func->kind != Name_kind || !is_function(e->v.Call.func->v.Name.id))
             return fail(ev, e->pos, "calls are not supported yet, except print(), type(), "
-                        "len(), str(), repr(), hash(), and a list's append() and pop()");
+                        "len(), str(), repr(), hash(), a list's append() and pop(), "
+                        "and gc.collect()");
         return check_list(ev, e->v.Call.args);
     case List_kind:
         return check_list(ev, e->v.List.elts);
@@ -367,6 +387,13 @@ static bool check_stmt(Eval *ev, const Stmt *s, int loops)
     case Continue_kind:
         return loops ? true : fail(ev, s->pos, "'continue' not properly in loop");
     case Pass_kind:
+        return true;
+    case Import_kind:
+        for (int i = 0; i < s->v.Import.names.n; i++)
+            if (strcmp(s->v.Import.names.items[i]->name, "gc") != 0)
+                return fail(ev, s->v.Import.names.items[i]->pos,
+                            "no modules yet but gc, which has only gc.collect()");
+        ev->imports_gc = true;
         return true;
     case Assign_kind:
         for (int i = 0; i < s->v.Assign.targets.n; i++)
@@ -739,6 +766,13 @@ static Object *call(Eval *ev, const Expr *e)
 {
     if (is_method_call(e))
         return method_call(ev, e);
+    if (is_gc_collect(e)) {
+        if (!ev->gc_imported) {
+            fail(ev, e->pos, "NameError: name 'gc' is not defined");
+            return NULL;
+        }
+        return int_new(gc_collect());
+    }
     const char *name = e->v.Call.func->v.Name.id;
     ExprList args = e->v.Call.args;
     if (strcmp(name, "print") == 0)
@@ -1095,6 +1129,9 @@ static Flow exec_inner(Eval *ev, const Stmt *s)
                 return FLOW_ERROR;
         return FLOW_NEXT;
     case Pass_kind:
+        return FLOW_NEXT;
+    case Import_kind:           /* only gc, which eval_check() let through */
+        ev->gc_imported = true;
         return FLOW_NEXT;
     case Break_kind:
         return FLOW_BREAK;

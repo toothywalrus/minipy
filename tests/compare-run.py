@@ -27,10 +27,13 @@ EXPECTED = {
     "err-complex.py": "a negative number to a fractional power is complex; minipy has no complex numbers",
     "err-slice.py": "no slices yet",
     "err-def.py": "no functions yet",
-    "err-call.py": "no calls yet but print(), type(), len(), str(), repr(), hash(), and a list's append() and pop()",
+    "err-call.py": "no calls yet but print(), type(), len(), str(), repr(), hash(), a list's append() and pop(), and gc.collect()",
     "err-tuple-append.py": "CPython's traceback adds a hint: Did you mean to use a 'list' object?",
     "err-print-name.py": "functions are not objects yet",
     "err-assign-type.py": "a call names its function directly, so the name cannot be assigned to",
+    "err-import.py": "no modules yet but gc",
+    "err-gc-name.py": "modules are not objects yet: gc can only be used as gc.collect()",
+    "err-gc-before.py": "CPython's NameError adds a hint: Did you forget to import 'gc'?",
 }
 
 

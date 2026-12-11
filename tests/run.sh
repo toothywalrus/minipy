@@ -26,8 +26,8 @@
 # `minipy --refs NAME.py`:
 #
 #   NAME.out   expected stdout
-#   NAME.refs  expected last line of stderr, the --refs report, which says
-#              how many objects the cycles left alive
+#   NAME.refs  expected last line of stderr, the --refs report: since the
+#              collection at the end frees the cycles, no object alive
 #
 # Then the traces: tests/traces/NAME.json is the expected output of
 # `minipy --trace examples/NAME.py`, tests/traces/NAME.expr.json that of
@@ -41,8 +41,9 @@
 # `minipy --trace-str examples/NAME.py`, NAME.list.json that of
 # `minipy --trace-list examples/NAME.py`, NAME.dict.json that of
 # `minipy --trace-dict examples/NAME.py`, NAME.names.json that of
-# `minipy --trace-names examples/NAME.py`, and NAME.gc.json that of
-# `minipy --trace-gc examples/NAME.py`.
+# `minipy --trace-names examples/NAME.py`, NAME.gc.json that of
+# `minipy --trace-gc examples/NAME.py`, and NAME.collect.json that of
+# `minipy --trace-collect examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -125,6 +126,7 @@ for t in tests/traces/*.json; do
         *.dict) mode=--trace-dict; name=${name%.dict} ;;
         *.names) mode=--trace-names; name=${name%.names} ;;
         *.gc) mode=--trace-gc; name=${name%.gc} ;;
+        *.collect) mode=--trace-collect; name=${name%.collect} ;;
         *) mode=--trace ;;
     esac
     "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null

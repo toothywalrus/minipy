@@ -1,0 +1,1 @@
+tests/parse/err-import-as.py:1:11: error: 'as' in imports is not supported

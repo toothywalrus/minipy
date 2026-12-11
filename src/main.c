@@ -1,6 +1,6 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 15 it runs programs whose values are objects: ints of any size,
+ * At lesson 16 it runs programs whose values are objects: ints of any size,
  * floats, strs, lists, tuples, dicts, bools, None and types, with operators
  * found in the types' slots.
  *   minipy file.py                run the program
@@ -14,6 +14,7 @@
  *   minipy --trace-dict file.py   how dicts find, add and delete keys
  *   minipy --trace-names file.py  the dict that holds the variables
  *   minipy --trace-gc file.py     the containers and their references
+ *   minipy --trace-collect file.py  each step of the cycle collector
  * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
@@ -43,6 +44,8 @@
 #include "ltrace.h"
 #include "mtrace.h"
 #include "gtrace.h"
+#include "ctrace.h"
+#include "gc.h"
 #include "eval.h"
 #include "tokenizer.h"
 #include "trace.h"
@@ -146,6 +149,7 @@ static int usage(void)
           "       minipy --trace-dict FILE.py\n"
           "       minipy --trace-names FILE.py\n"
           "       minipy --trace-gc FILE.py\n"
+          "       minipy --trace-collect FILE.py\n"
           "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
@@ -154,7 +158,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 15: what reference counting cannot free.\n", stderr);
+          "This is minipy at lesson 16: a cycle collector.\n", stderr);
     return 2;
 }
 
@@ -234,7 +238,8 @@ static int parse(const char *path, char *src, int len, bool implicit_newline,
 
 typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP, RUN_TRACE_OPS,
                RUN_TRACE_INT, RUN_TRACE_STR,
-               RUN_TRACE_LIST, RUN_TRACE_DICT, RUN_TRACE_NAMES, RUN_TRACE_GC } RunMode;
+               RUN_TRACE_LIST, RUN_TRACE_DICT, RUN_TRACE_NAMES, RUN_TRACE_GC,
+               RUN_TRACE_COLLECT } RunMode;
 
 /* Run the program: parse it, check that the evaluator can run all of it,
    then run it. */
@@ -252,6 +257,7 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
     LTrace ltr;
     MTrace mtr;
     GTrace gtr;
+    CTrace ctr;
     arena_init(&arena);
     tokenizer_init(&t, src, len, implicit_newline);
     parser_init(&p, &t, &arena);
@@ -264,7 +270,8 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
             refs_report(stderr);
         return 1;
     }
-    if (eval_check(&ev, m)) {
+    bool checked = eval_check(&ev, m);
+    if (checked) {
         if (mode == RUN_TRACE_EVAL) {
             etrace_begin(&etr, stdout, src);
             ev.out = NULL;      /* the trace is the output */
@@ -305,6 +312,10 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
             ev.out = NULL;
             ev.hook = mtrace_eval_step;
             ev.hook_ctx = &mtr;
+        }
+        if (mode == RUN_TRACE_COLLECT) {
+            ctrace_begin(&ctr, stdout, &ev);
+            ev.out = NULL;
         }
         if (mode == RUN_TRACE_GC) {
             gtrace_begin(&gtr, stdout, src);
@@ -354,6 +365,14 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
         htrace_end(&htr, &ev);
     if (mode == RUN_TRACE_GC && ev.hook)
         gtrace_end(&gtr, &ev);
+    /* A last collection frees the cycles the program left, as CPython
+       collects while it shuts down, so that --refs can check that nothing
+       else is left. */
+    if (mode == RUN_TRACE_COLLECT && checked)
+        ctrace_ending(&ctr);
+    gc_collect();
+    if (mode == RUN_TRACE_COLLECT && checked)
+        ctrace_end(&ctr);
     arena_free(&arena);
     if (mode == RUN_REFS)
         refs_report(stderr);
@@ -385,13 +404,15 @@ int main(int argc, char **argv)
     bool trace_dict = strcmp(mode, "--trace-dict") == 0;
     bool trace_names = strcmp(mode, "--trace-names") == 0;
     bool trace_gc = strcmp(mode, "--trace-gc") == 0;
+    bool trace_collect = strcmp(mode, "--trace-collect") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
                   strcmp(mode, "--trace-expr") == 0 || strcmp(mode, "--trace-stmt") == 0 ||
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
     if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap && !trace_ops &&
-        !trace_int && !trace_str && !trace_list && !trace_dict && !trace_names && !trace_gc)
+        !trace_int && !trace_str && !trace_list && !trace_dict && !trace_names && !trace_gc &&
+        !trace_collect)
         return usage();
 
     const char *path = argv[2];
@@ -410,6 +431,7 @@ int main(int argc, char **argv)
                  : trace_dict ? run(path, src, len, implicit_newline, RUN_TRACE_DICT)
                  : trace_names ? run(path, src, len, implicit_newline, RUN_TRACE_NAMES)
                  : trace_gc ? run(path, src, len, implicit_newline, RUN_TRACE_GC)
+                 : trace_collect ? run(path, src, len, implicit_newline, RUN_TRACE_COLLECT)
                  : parser ? parse(path, src, len, implicit_newline, mode)
                           : tokenize(path, src, len, implicit_newline, trace);
     free(src);

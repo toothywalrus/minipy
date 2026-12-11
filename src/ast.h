@@ -79,9 +79,14 @@ typedef struct { const char *arg; Pos pos; } Arg;
 typedef struct { int n; Arg **items; } ArgList;
 typedef struct { ArgList args; ExprList defaults; } Arguments;
 
+/* import gc: a name to import, CPython's alias node without asname. */
+typedef struct { const char *name; Pos pos; } Alias;
+typedef struct { int n; Alias **items; } AliasList;
+
 typedef enum {
     FunctionDef_kind, Return_kind, Assign_kind, AugAssign_kind, While_kind,
-    If_kind, Expr_kind, Pass_kind, Break_kind, Continue_kind, Delete_kind
+    If_kind, Expr_kind, Pass_kind, Break_kind, Continue_kind, Delete_kind,
+    Import_kind
 } StmtKind;
 
 struct Stmt {
@@ -95,6 +100,7 @@ struct Stmt {
         struct { Expr *test; StmtList body, orelse; } While;
         struct { Expr *test; StmtList body, orelse; } If;   /* elif: an If in orelse */
         struct { Expr *value; } Expr;
+        struct { AliasList names; } Import;                 /* import gc, sys */
     } v;                                    /* Pass, Break, Continue: nothing */
     Pos pos;
 };

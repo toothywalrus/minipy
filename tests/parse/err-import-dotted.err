@@ -1,0 +1,1 @@
+tests/parse/err-import-dotted.py:1:10: error: dotted module names are not supported

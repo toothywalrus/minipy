@@ -52,6 +52,8 @@ typedef Object *(*SizeArgFunc)(Object *a, int64_t n);
 typedef int (*ObjObjArgFunc)(Object *a, Object *key, Object *value);  /* 0, or -1 */
 typedef int (*ObjObjFunc)(Object *a, Object *b);   /* 1, 0, or -1 on error */
 typedef char *(*ReprAllocFunc)(Object *a);      /* malloc()ed, or NULL on error */
+typedef int (*VisitFunc)(Object *o, void *arg);
+typedef int (*TraverseFunc)(Object *self, VisitFunc visit, void *arg);
 
 /* The comparisons, in CPython's order (Py_LT to Py_GE). */
 typedef enum { CMP_LT, CMP_LE, CMP_EQ, CMP_NE, CMP_GT, CMP_GE } CmpOp;
@@ -112,6 +114,10 @@ struct TypeObject {
     RichCmpFunc richcompare;
     HashFunc hash;              /* NULL: unhashable */
     UnaryFunc str;              /* str(o); NULL: the repr */
+    TraverseFunc traverse;      /* calls visit on each object it refers to;
+                                   NULL: it refers to none, and has no GCHead
+                                   (gc.h) */
+    InquiryFunc clear;          /* drops those references; NULL: cannot */
     bool ready;
 };
 

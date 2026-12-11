@@ -68,6 +68,8 @@ struct Eval {
     int error_line, error_col;
     bool trace_globals;         /* let dict_hook see the globals dict's steps */
     bool ending;                /* eval_free() is letting go of the variables */
+    bool imports_gc;            /* eval_check() met an import gc */
+    bool gc_imported;           /* an import gc has run */
     EvalHook hook;              /* optional, for --trace-eval */
     void *hook_ctx;
 };

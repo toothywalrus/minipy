@@ -6,12 +6,15 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-15` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-16` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
 and the types themselves. Operators, comparisons and truth are found in slots on
-the operands' types, and the variables are entries in a dict.
+the operands' types, and the variables are entries in a dict. Reference
+counts free objects as soon as nothing refers to them, and a cycle
+collector frees the rings of lists, tuples and dicts that only refer to
+each other.
 
 ## Build and test
 
@@ -53,6 +56,7 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-dict examples/dicts.py       # a dict's index table and entries
 ./minipy --trace-names examples/names.py      # the dict that holds the variables
 ./minipy --trace-gc examples/cycle.py         # containers, their references, and cycles
+./minipy --trace-collect examples/collect.py  # each step of the cycle collector
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -213,6 +217,10 @@ with equal values, in any order), `repr()` (a dict inside itself shows as
 several at once (`del a, b[1]`); the parser accepts any target, and the
 evaluator refuses attributes.
 
+`import gc` is the only import, and `gc.collect()`, which returns the
+number of unreachable containers it found, the only use of `gc`: there
+are no module objects, so the call is recognized by its shape.
+
 `hash()` works for ints, floats, bools, strs, tuples of hashable items,
 `None` and the types; a list is unhashable, as in CPython. Ints
 and floats hash to their value modulo 2**61 - 1, as in CPython, so equal
@@ -363,19 +371,42 @@ each container alive that no variable reaches, with the containers whose
 references keep its count above 0: a reference cycle, which reference
 counting alone never frees.
 
+`--trace-collect` writes one JSON frame per step of each collection, from
+`gc.collect()` and from the collection at the end of the program: the
+tracked containers and the unreachable list, each container with its
+count, its `gc_refs` while the collector computes them, and its items,
+and a caption saying what the step did.
+
+## The cycle collector
+
+`src/gc.c` follows CPython's `Python/gc.c` with a single list instead of
+generations. Every list and dict, and every tuple made with a container
+among its items, is allocated with a `GCHead` in front (`src/gc.h`) and
+linked into the list of tracked containers; their types have `traverse`
+and, except the tuple, `clear` slots. `gc_collect()` copies each count
+into `gc_refs`, subtracts the references the containers hold to each
+other, moves the containers with nothing left to an unreachable list (and
+back again when a reachable one turns out to refer to them), then clears
+each unreachable one, which lets the counts free the ring. It runs when a
+program calls `gc.collect()`, after `import gc`, and once when the
+program ends, after its variables are gone. There are no automatic
+collections, generations or finalizers yet.
+
 ## What the parser accepts
 
 Statements: expressions, assignments (`a = b = 1`, with names,
 attributes, subscripts, tuples and lists as targets), augmented
 assignments (`n += 1`), `pass`, `break`, `continue`, `return`, `if` with
-`elif` and `else`, `while` with `else`, and `def` with positional
+`elif` and `else`, `while` with `else`, `import` of one or more plain
+names, and `def` with positional
 parameters and default values, and `del` with one or more targets
 (names, attributes, subscripts, and tuples and lists of them). A chain of `elif` clauses may have at most
 1,000 of them; CPython has no fixed limit. Several simple statements may share a line
 with `;`, and a block may be on the header's line (`if x: y = 1`). It
 rejects, with "... not supported": `for`, `with`, `try`, `class`, `async`,
-`global`, `nonlocal`, `import`, `raise`, `assert`, decorators,
-annotations, and `*`, `**` and `/` in parameters.
+`global`, `nonlocal`, `from`, `raise`, `assert`, decorators,
+annotations, `*`, `**` and `/` in parameters, and dotted names and `as`
+in imports.
 
 Expressions:
 names, numbers, strings (adjacent ones joined), `True`, `False`, `None`,
@@ -422,8 +453,9 @@ output, `NAME.ops.json` the expected `--trace-ops` output, `NAME.int.json`
 the expected `--trace-int` output, `NAME.str.json` the expected
 `--trace-str` output, `NAME.list.json` the expected `--trace-list`
 output, `NAME.dict.json` the expected `--trace-dict` output,
-`NAME.names.json` the expected `--trace-names` output and `NAME.gc.json`
-the expected `--trace-gc` output. The expected
+`NAME.names.json` the expected `--trace-names` output, `NAME.gc.json`
+the expected `--trace-gc` output and `NAME.collect.json` the expected
+`--trace-collect` output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -447,8 +479,9 @@ alive or any static object's count is not back to 1.
 
 `tests/cycles/NAME.py` is a program that makes reference cycles, `NAME.out`
 its expected output and `NAME.refs` the expected last line of its `--refs`
-report: the number of objects its cycles leave alive, since minipy has no
-cycle collector yet. `make compare-run` runs these with CPython too. `make fuzz-eval`
+report, which, since the collection at the end frees the cycles, says
+that no object is left. The `collect*.py` programs print what
+`gc.collect()` returns. `make compare-run` runs these with CPython too. `make fuzz-eval`
 runs 3,000 random expressions of ints, large ints and floats through minipy
 and checks each against CPython's value (as `repr()` prints it) or
 exception, or, where minipy must stop with an error of its own, that it
@@ -480,7 +513,7 @@ first two it also checks the index table slot by slot, the table's size,
 
 `make sweep` runs every program in `tests/run`, `tests/cycles` and
 `examples` through each of the evaluator's trace modes (`--trace-eval` to
-`--trace-gc`)
+`--trace-collect`)
 with the AddressSanitizer build, and fails on a crash or on output that
 is not valid JSON. A trace writes bytes that are not UTF-8, such as
 those `print()` writes for a str with lone surrogates, as `\udcXX`
@@ -514,7 +547,7 @@ command whose output the lesson shows, with the python3 on PATH (CPython
 `ctypes` at that build's offsets). Each writes OUTDIR/NAME.txt, transcripts
 of the commands and their output, and trace.json, the lesson's figure. The
 scripts the commands run, `ex/` and `cpy/`, are in `tools/lessonNN/`, and
-the lessons show them in full. For lessons 12 to 15, which are generated
+the lessons show them in full. For lessons 12 to 16, which are generated
 from `tools/lessonNN/lesson.tmpl` (code excerpts from the tagged tree and
 CPython's, outputs from the transcripts), setting `CPYTHON` to a CPython
 v3.15.2 checkout also writes OUTDIR/index.md. Recorders exist from
