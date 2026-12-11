@@ -13,6 +13,7 @@
 #include "eval.h"
 
 #define HTRACE_OBJS 64          /* heap objects drawn at once; more are not drawn */
+#define HTRACE_SHARED 16        /* immortal objects drawn besides the statics */
 
 typedef struct {
     Object *o;                  /* compared, never read once freed */
@@ -30,6 +31,8 @@ typedef struct {
     HObj objs[HTRACE_OBJS];
     int nobjs, made;
     int64_t static_shown[8];
+    const Object *shared[HTRACE_SHARED];    /* small ints and immortal strs met */
+    int nshared;
     const Stmt *stmt;           /* the statement running */
     const char *changed;        /* the variable stored in this step */
     char printed[200];          /* what print() wrote last */

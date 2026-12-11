@@ -68,8 +68,8 @@ struct Eval {
     int error_line, error_col;
     bool trace_globals;         /* let dict_hook see the globals dict's steps */
     bool ending;                /* eval_free() is letting go of the variables */
-    bool imports_gc;            /* eval_check() met an import gc */
-    bool gc_imported;           /* an import gc has run */
+    bool imports[2];            /* eval_check() met an import gc, sys */
+    bool imported[2];           /* an import gc, sys has run */
     EvalHook hook;              /* optional, for --trace-eval */
     void *hook_ctx;
 };
@@ -78,6 +78,7 @@ void eval_init(Eval *ev, FILE *out);
 bool eval_check(Eval *ev, const Module *m);     /* false, with ev->error set */
 bool eval_module(Eval *ev, const Module *m);    /* false on a runtime error */
 void eval_free(Eval *ev);    /* releases the variables' references */
+void eval_clear_interned(void); /* frees the names, after the last collection */
 
 /* The variables, for the tracers: in the order the dict keeps them (first
    assignment, a deleted one moving to the end if assigned again). *pos

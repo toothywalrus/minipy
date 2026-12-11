@@ -1,0 +1,1 @@
+tests/run/err-sys-unknown.py:2:1: error: sys.getsizeof() is not supported; minipy's sys has getrefcount(), intern(), _is_immortal() and _is_interned()

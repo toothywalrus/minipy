@@ -181,6 +181,7 @@ void objects_init(void)
                             &NotImplementedType_Type };
     for (size_t i = 0; i < sizeof types / sizeof types[0]; i++)
         type_ready(types[i]);
+    int_small_init();
 }
 
 /* ------------------------------------------------------------ objects */
@@ -667,7 +668,7 @@ int static_objects_changed(char *buf, size_t size)
     size_t used = 0;
     buf[0] = '\0';
     for (size_t i = 0; i < sizeof statics / sizeof statics[0]; i++) {
-        if (statics[i]->refcnt == 1)
+        if (statics[i]->refcnt == IMMORTAL_REFCNT)
             continue;
         if (used < size)
             used += (size_t)snprintf(buf + used, size - used, "%s%s %" PRId64, n ? ", " : "",

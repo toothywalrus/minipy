@@ -11,6 +11,9 @@
  * make refbugs builds it with AddressSanitizer as uaf-asan, which must
  * stop it with a heap-use-after-free report (tests/refbugs.sh), and with
  * REF_DEBUG as uaf-debug, whose behaviour is undefined.
+ *
+ * The value is 3000: a small int (-5 to 1024) is immortal since lesson
+ * 18, never freed, and the missing incref() would do no harm.
  */
 #include "object.h"
 
@@ -27,7 +30,7 @@ int main(void)
 {
     objects_init();
     Object *d = dict_new();
-    Object *k = str_from_utf8("price", 5), *v = int_new(300);
+    Object *k = str_from_utf8("price", 5), *v = int_new(3000);
     dict_setitem(d, k, v);              /* the dict takes references of its own */
     decref(k);
     decref(v);

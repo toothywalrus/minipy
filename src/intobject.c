@@ -67,8 +67,38 @@ static void int_dealloc(Object *self)
     free(self);
 }
 
+/* The small ints, -5 to 1024, made once when minipy starts and shared by
+   every computation that comes to one of them, as CPython's small_ints
+   array (Include/internal/pycore_runtime_structs.h). They are immortal,
+   so the counts of the many references to them are never touched. */
+static IntObject small_ints[NSMALLNEGINTS + NSMALLPOSINTS];
+
+void int_small_init(void)
+{
+    for (int64_t v = -NSMALLNEGINTS; v < NSMALLPOSINTS; v++)
+        small_ints[v + NSMALLNEGINTS] = (IntObject){
+            .base = STATIC_HEADER(&Int_Type), .size = v < 0 ? -1 : v > 0,
+            .digits = { (digit)(v < 0 ? -v : v) } };
+}
+
+static bool is_small(int64_t v)
+{
+    return -NSMALLNEGINTS <= v && v < NSMALLPOSINTS;
+}
+
+static Object *small_int(int64_t v)
+{
+    return &small_ints[v + NSMALLNEGINTS].base;
+}
+
+bool int_is_small(const Object *o)
+{
+    return o >= &small_ints[0].base &&
+           o <= &small_ints[NSMALLNEGINTS + NSMALLPOSINTS - 1].base;
+}
+
 /* A new int with room for n digits, size n and the digits not yet set.
-   It is not finished, and not shown to the heap trace, until finish(). */
+   It is not an object yet, and not counted as made, until finish(). */
 static IntObject *int_alloc(int64_t n)
 {
     size_t room = (size_t)(n > 0 ? n : 1);
@@ -77,7 +107,6 @@ static IntObject *int_alloc(int64_t n)
         perror("minipy");
         exit(2);
     }
-    object_made(&o->base, &Int_Type);
     o->size = n;
     o->digits[0] = 0;
     return o;
@@ -93,9 +122,19 @@ static void int_normalize(IntObject *z)
         z->size = z->size < 0 ? -i : i;
 }
 
+/* The digits are written: the int, or, if its value is a small int, that
+   one instead, as CPython's maybe_small_long(). */
 static Object *finish(IntObject *z)
 {
     int_normalize(z);
+    if (z->size >= -1 && z->size <= 1) {
+        int64_t v = z->size * (int64_t)z->digits[0];
+        if (is_small(v)) {
+            free(z);
+            return small_int(v);
+        }
+    }
+    object_made(&z->base, &Int_Type);
     if (object_hook)
         object_hook(&z->base, true);
     return &z->base;
@@ -103,6 +142,8 @@ static Object *finish(IntObject *z)
 
 Object *int_new(int64_t value)
 {
+    if (is_small(value))
+        return small_int(value);        /* immortal: no reference to count */
     /* The magnitude as unsigned, so INT64_MIN does not overflow. */
     uint64_t m = value < 0 ? (uint64_t)0 - (uint64_t)value : (uint64_t)value;
     IntObject *z = int_alloc(3);        /* 64 bits fit in three digits */
@@ -337,9 +378,9 @@ static Object *x_add(const Object *a, const Object *b, bool negative)
     z->digits[i] = carry;
     if (negative)
         z->size = -z->size;
-    Object *r = finish(z);
+    Object *r = finish(z);      /* z is freed if r is a small int: read r */
     int_step((IntStep){ .kind = INT_ADD_END, .a = ad, .na = na, .b = bd, .nb = nb,
-                        .z = z->digits, .nz = ndigits(r), .carry = carry });
+                        .z = digits_of(r), .nz = ndigits(r), .carry = carry });
     return r;
 }
 
@@ -550,6 +591,17 @@ static Object *int_mul(Object *v, Object *w)
     return x_mul(v, w, is_negative(v) != is_negative(w));
 }
 
+/* -o, for a result just made, which takes the reference to it: the sign
+   of a new object is flipped where it is, but a small int is shared, and
+   is swapped for the int of the other sign instead. */
+static Object *negated(Object *o)
+{
+    if (int_is_small(o))
+        return int_new(-(int64_t)((IntObject *)o)->size * digits_of(o)[0]);
+    ((IntObject *)o)->size = -((IntObject *)o)->size;
+    return o;
+}
+
 /* Python's // and %: the quotient rounds down, and the remainder has the
    sign of the divisor. x_divrem() rounds toward zero; where the signs
    differ and there is a remainder, step the quotient down by one and the
@@ -563,9 +615,9 @@ static bool int_divmod(Object *v, Object *w, Object **div, Object **mod)
     Object *q, *r;
     x_divrem(v, w, &q, &r);
     if (is_negative(v) != is_negative(w))
-        ((IntObject *)q)->size = -((IntObject *)q)->size;
+        q = negated(q);
     if (is_negative(v))
-        ((IntObject *)r)->size = -((IntObject *)r)->size;
+        r = negated(r);
     if (ndigits(r) != 0 && is_negative(r) != is_negative(w)) {
         Object *one = int_new(1), *t;
         t = int_sub(q, one);
@@ -677,11 +729,11 @@ int int_compare_double(const Object *n, double f)
         l = int_copy(n, is_negative(n));
         r = abs_shifted(m, e);
         if (fr < 0)
-            ((IntObject *)r)->size = -((IntObject *)r)->size;
+            r = negated(r);
     } else {
         l = abs_shifted(n, -e);
         if (is_negative(n))
-            ((IntObject *)l)->size = -((IntObject *)l)->size;
+            l = negated(l);
         r = int_copy(m, is_negative(m));
     }
     int c = int_compare(l, r);

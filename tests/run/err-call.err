@@ -1,1 +1,1 @@
-tests/run/err-call.py:1:5: error: calls are not supported yet, except print(), type(), len(), str(), repr(), hash(), a list's append() and pop(), and gc's functions
+tests/run/err-call.py:1:5: error: calls are not supported yet, except print(), type(), len(), str(), repr(), hash(), a list's append() and pop(), and gc's and sys's functions

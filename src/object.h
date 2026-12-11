@@ -36,9 +36,24 @@ typedef struct Object {
 #endif
 } Object;
 
-/* The header of a static object, which the C compiler lays out: a count
-   of 1, the interpreter's own reference. */
-#define STATIC_HEADER(t) { .refcnt = 1, .type = (t) }
+/* An immortal object: one whose count incref() and decref() leave alone,
+   so that it is never freed by its count, as CPython's immortal objects
+   (PEP 683, Include/refcount.h). The mark is the count itself: any count
+   at or above IMMORTAL_REFCNT, 3 << 30, the value CPython's 64-bit build
+   gives an immortal object, so sys.getrefcount() shows the same number in
+   both. CPython tests the low 32 bits only, and gives incref and decref
+   different thresholds, for C extensions built before 3.12 that change
+   the count without the test; minipy has none. */
+#define IMMORTAL_REFCNT ((int64_t)3 << 30)
+
+static inline bool is_immortal(const Object *o)
+{
+    return o->refcnt >= IMMORTAL_REFCNT;
+}
+
+/* The header of a static object, which the C compiler lays out: immortal,
+   as CPython's PyObject_HEAD_INIT makes every static object since 3.12. */
+#define STATIC_HEADER(t) { .refcnt = IMMORTAL_REFCNT, .type = (t) }
 
 /* A slot returns a new reference, or NULL with an error set (err_format),
    or, for the operators, a new reference to NotImplemented: "not for these
@@ -155,14 +170,18 @@ typedef struct {
    themselves in one block with the header, as in CPython's compact
    strings (PEP 393): one byte each if every code point is below 256, two
    if every one is below 65536, four otherwise; and a 0 after the last.
-   ascii says every code point is below 128. */
+   ascii says every code point is below 128, and interned whether the str
+   is in the table of interned strs (str_intern()), and how. */
 typedef struct {
     Object base;
     int64_t length;
     int64_t hash;               /* -1 until hash() computes it */
     uint8_t kind;               /* 1, 2 or 4 */
     bool ascii;
+    uint8_t interned;           /* STR_NOT_INTERNED, ...: CPython's SSTATE_* */
 } StrObject;
+
+enum { STR_NOT_INTERNED, STR_INTERNED_MORTAL, STR_INTERNED_IMMORTAL };
 
 /* The code points of a str, right after its header. */
 static inline void *str_data(const Object *o)
@@ -252,7 +271,14 @@ extern IntObject True_Object, False_Object;
 /* Fill the static types' empty slots from their bases; once, at start. */
 void objects_init(void);
 
-Object *int_new(int64_t value);         /* a new reference */
+/* A new reference to an int with this value: one of the small ints, from
+   -5 to 1024, which are immortal and made once, as CPython 3.15's; or a
+   new object. */
+Object *int_new(int64_t value);
+#define NSMALLNEGINTS 5
+#define NSMALLPOSINTS 1025
+void int_small_init(void);              /* once, from objects_init() */
+bool int_is_small(const Object *o);     /* one of the small ints? */
 Object *float_new(double value);        /* a new reference */
 
 /* The int whose decimal digits are s[0..len), or NULL with an error set:
@@ -261,6 +287,25 @@ Object *int_from_decimal(const char *s, int len);
 
 /* A str from UTF-8 text: s[0..len). A new reference. */
 Object *str_from_utf8(const char *s, int64_t len);
+
+/* Interning: one str object for each text in the table, as CPython's
+   interned strings. str_intern() takes the reference to s and returns a
+   new reference to the str in the table with s's text: s itself, now in
+   the table, or the one that was there first, and s is given back. With
+   immortal set, that str is made immortal, as the names are (CPython's
+   _PyUnicode_InternImmortal()); a mortal one leaves the table when its
+   count frees it. str_intern_utf8() is str_intern(str_from_utf8()), but
+   makes no str when the text is in the table already. */
+Object *str_intern(Object *s, bool immortal);
+Object *str_intern_utf8(const char *s, int64_t len, bool immortal);
+
+/* Is this text one CPython interns when it is a constant: ASCII letters,
+   digits and underscores only (should_intern_string())? */
+bool str_is_identifier_like(const char *s, int64_t len);
+
+/* Free the immortal strs in the table, at the very end, as CPython's
+   _PyUnicode_ClearInterned() does when it shuts down. */
+void str_interned_clear(void);
 
 /* The str's text as UTF-8 in a new malloc()ed string of *len bytes. With
    strict set, it is encoded as CPython 3.15 writes to stdout, in UTF-8
@@ -393,20 +438,24 @@ Object *bool_from(bool b);              /* a new reference to True or False */
  *   tuple_from() and dict_from() take the references to their items, as
  *   CPython's PyList_SET_ITEM() and PyTuple_SET_ITEM() do.
  *
- * The static objects (None, True, False, NotImplemented and the types)
- * are counted like the others, starting at 1 for the interpreter's own
- * reference, but never freed; --refs checks that each count is back where
- * it started. */
+ * The static objects (None, True, False, NotImplemented, the types and
+ * the small ints) are immortal: incref() and decref() leave their counts
+ * alone. --refs still checks that each count is back where it started,
+ * which since lesson 18 it always is. */
 
 #ifdef REF_DEBUG
 /* The debug build's count of every reference held, as CPython's debug
    build keeps one for sys.gettotalrefcount(): each new object adds 1, each
-   incref() 1, each decref() takes 1 away. */
+   incref() 1, each decref() takes 1 away. References to immortal objects
+   are not counted, as in CPython: incref() and decref() return before
+   they get to the total. */
 extern int64_t ref_total;
 #endif
 
 static inline Object *incref(Object *o)
 {
+    if (is_immortal(o))
+        return o;
 #ifdef REF_DEBUG
     ref_total++;
 #endif
@@ -424,6 +473,8 @@ void static_dealloc(Object *self);
 
 static inline void decref(Object *o)
 {
+    if (is_immortal(o))
+        return;
 #ifdef REF_DEBUG
     ref_total--;
 #endif

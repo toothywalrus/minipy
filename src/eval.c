@@ -126,13 +126,21 @@ void eval_free(Eval *ev)
     }
     Quiet q = quiet_begin();
     decref(ev->globals);
-    for (int i = 0; i < ev->nnames; i++)
-        decref(ev->names[i].key);
     quiet_end(q);
     free(ev->names);
     ev->globals = NULL;
     ev->names = NULL;
     ev->nnames = ev->names_cap = 0;
+}
+
+/* The names' strs are immortal and interned: they are freed with the
+   other immortal interned strs, after the last collection, since a cycle
+   it frees may still refer to one. */
+void eval_clear_interned(void)
+{
+    Quiet q = quiet_begin();
+    str_interned_clear();
+    quiet_end(q);
 }
 
 bool eval_next_var(const Eval *ev, int64_t *pos, const char **name, Object **value)
@@ -169,8 +177,10 @@ static void intern_name(Eval *ev, const Expr *e)
                 exit(2);
             }
         }
+        /* Interned and immortal, as CPython interns the names in co_names
+           (intern_strings() in Objects/codeobject.c). */
         Quiet q = quiet_begin();
-        Object *key = str_from_utf8(e->v.Name.id, (int64_t)strlen(e->v.Name.id));
+        Object *key = str_intern_utf8(e->v.Name.id, (int64_t)strlen(e->v.Name.id), true);
         quiet_end(q);
         ev->names[ev->nnames++] = (EName){ e->v.Name.id, key };
     }
@@ -222,37 +232,52 @@ static bool is_method_call(const Expr *e)
     return strcmp(attr, "append") == 0 || strcmp(attr, "pop") == 0;
 }
 
-/* gc.collect() and the rest of the gc functions below, after import gc:
-   the one module minipy has. Modules are not objects yet, so a call is
-   recognized by its shape, as the methods are, and only these names, with
-   this many arguments, get through eval_check(). */
+/* gc.collect() and sys.intern() and the rest of the functions below,
+   after import gc or import sys: the two modules minipy has. Modules are
+   not objects yet, so a call is recognized by its shape, as the methods
+   are, and only these names, with this many arguments, get through
+   eval_check(). */
 typedef struct {
-    const char *name;
+    const char *module, *name;
     int min_args, max_args;
-} GCFunction;
+} ModuleFunction;
 
-static const GCFunction gc_functions[] = {
-    { "collect", 0, 1 }, { "get_count", 0, 0 }, { "get_threshold", 0, 0 },
-    { "set_threshold", 1, 3 }, { "enable", 0, 0 }, { "disable", 0, 0 },
-    { "isenabled", 0, 0 },
+static const ModuleFunction module_functions[] = {
+    { "gc", "collect", 0, 1 }, { "gc", "get_count", 0, 0 }, { "gc", "get_threshold", 0, 0 },
+    { "gc", "set_threshold", 1, 3 }, { "gc", "enable", 0, 0 }, { "gc", "disable", 0, 0 },
+    { "gc", "isenabled", 0, 0 },
+    { "sys", "getrefcount", 1, 1 }, { "sys", "intern", 1, 1 },
+    { "sys", "_is_immortal", 1, 1 }, { "sys", "_is_interned", 1, 1 },
 };
 
-/* The gc function e calls, NULL if it is not gc.NAME(...) at all, or
-   &unknown_gc for a name not in the table. */
-static const GCFunction unknown_gc = { NULL, 0, 0 };
+static const char *const module_names[] = { "gc", "sys" };
+#define NMODULES 2
 
-static const GCFunction *gc_call(const Expr *e)
+static int module_index(const char *name)
+{
+    for (int i = 0; i < NMODULES; i++)
+        if (strcmp(name, module_names[i]) == 0)
+            return i;
+    return -1;
+}
+
+/* The function e calls, NULL if it is not gc.NAME(...) or sys.NAME(...)
+   at all, or &unknown_function for a name not in the table. */
+static const ModuleFunction unknown_function = { NULL, NULL, 0, 0 };
+
+static const ModuleFunction *module_call(const Expr *e)
 {
     if (e->kind != Call_kind || e->v.Call.func->kind != Attribute_kind)
         return NULL;
     const Expr *m = e->v.Call.func->v.Attribute.value;
-    if (m->kind != Name_kind || strcmp(m->v.Name.id, "gc") != 0)
+    if (m->kind != Name_kind || module_index(m->v.Name.id) < 0)
         return NULL;
     const char *attr = e->v.Call.func->v.Attribute.attr;
-    for (size_t i = 0; i < sizeof gc_functions / sizeof gc_functions[0]; i++)
-        if (strcmp(attr, gc_functions[i].name) == 0)
-            return &gc_functions[i];
-    return &unknown_gc;
+    for (size_t i = 0; i < sizeof module_functions / sizeof module_functions[0]; i++)
+        if (strcmp(m->v.Name.id, module_functions[i].module) == 0 &&
+            strcmp(attr, module_functions[i].name) == 0)
+            return &module_functions[i];
+    return &unknown_function;
 }
 
 static bool is_call_to(const Expr *e, const char *name)
@@ -304,9 +329,10 @@ static bool check_expr(Eval *ev, const Expr *e)
         }
         return true;
     case Name_kind:
-        if (ev->imports_gc && strcmp(e->v.Name.id, "gc") == 0)
-            return fail(ev, e->pos, "modules are not objects yet: gc can only be used "
-                        "in calls such as gc.collect()");
+        if (module_index(e->v.Name.id) >= 0 && ev->imports[module_index(e->v.Name.id)])
+            return fail(ev, e->pos, "modules are not objects yet: %s can only be used "
+                        "in calls such as %s", e->v.Name.id,
+                        strcmp(e->v.Name.id, "gc") == 0 ? "gc.collect()" : "sys.intern(s)");
         if (is_function(e->v.Name.id) && strcmp(e->v.Name.id, "str") != 0 &&
             strcmp(e->v.Name.id, "type") != 0)
             return fail(ev, e->pos, "functions are not objects yet: %s can only be called",
@@ -319,16 +345,23 @@ static bool check_expr(Eval *ev, const Expr *e)
         if (is_method_call(e))
             return check_expr(ev, e->v.Call.func->v.Attribute.value) &&
                    check_list(ev, e->v.Call.args);
-        const GCFunction *gf = gc_call(e);
-        if (gf == &unknown_gc)
-            return fail(ev, e->pos, "gc.%s() is not supported; minipy's gc has collect(), "
-                        "get_count(), get_threshold(), set_threshold(), enable(), disable() "
-                        "and isenabled()", e->v.Call.func->v.Attribute.attr);
-        if (gf) {
-            if (e->v.Call.args.n < gf->min_args || e->v.Call.args.n > gf->max_args)
-                return fail(ev, e->pos, "gc.%s() takes %s", gf->name,
-                            gf->max_args == 0 ? "no arguments"
-                            : gf->min_args == 0 ? "at most 1 argument" : "1 to 3 arguments");
+        const ModuleFunction *mf = module_call(e);
+        if (mf == &unknown_function) {
+            const char *module = e->v.Call.func->v.Attribute.value->v.Name.id;
+            return fail(ev, e->pos, "%s.%s() is not supported; minipy's %s", module,
+                        e->v.Call.func->v.Attribute.attr,
+                        strcmp(module, "gc") == 0
+                            ? "gc has collect(), get_count(), get_threshold(), "
+                              "set_threshold(), enable(), disable() and isenabled()"
+                            : "sys has getrefcount(), intern(), _is_immortal() and "
+                              "_is_interned()");
+        }
+        if (mf) {
+            if (e->v.Call.args.n < mf->min_args || e->v.Call.args.n > mf->max_args)
+                return fail(ev, e->pos, "%s.%s() takes %s", mf->module, mf->name,
+                            mf->max_args == 0 ? "no arguments"
+                            : mf->max_args == 1 && mf->min_args == 1 ? "exactly one argument"
+                            : mf->min_args == 0 ? "at most 1 argument" : "1 to 3 arguments");
             return check_list(ev, e->v.Call.args);
         }
         if (is_call_to(e, "type") && e->v.Call.args.n != 1)
@@ -338,7 +371,7 @@ static bool check_expr(Eval *ev, const Expr *e)
         if (e->v.Call.func->kind != Name_kind || !is_function(e->v.Call.func->v.Name.id))
             return fail(ev, e->pos, "calls are not supported yet, except print(), type(), "
                         "len(), str(), repr(), hash(), a list's append() and pop(), "
-                        "and gc's functions");
+                        "and gc's and sys's functions");
         return check_list(ev, e->v.Call.args);
     case List_kind:
         return check_list(ev, e->v.List.elts);
@@ -419,11 +452,13 @@ static bool check_stmt(Eval *ev, const Stmt *s, int loops)
     case Pass_kind:
         return true;
     case Import_kind:
-        for (int i = 0; i < s->v.Import.names.n; i++)
-            if (strcmp(s->v.Import.names.items[i]->name, "gc") != 0)
+        for (int i = 0; i < s->v.Import.names.n; i++) {
+            int m = module_index(s->v.Import.names.items[i]->name);
+            if (m < 0)
                 return fail(ev, s->v.Import.names.items[i]->pos,
-                            "no modules yet but gc, which has only gc.collect()");
-        ev->imports_gc = true;
+                            "no modules yet but gc and sys");
+            ev->imports[m] = true;
+        }
         return true;
     case Assign_kind:
         for (int i = 0; i < s->v.Assign.targets.n; i++)
@@ -823,14 +858,41 @@ static Object *ints_tuple(int64_t a, int64_t b, int64_t c)
 
 /* gc.NAME(...), which eval_check() let through with the right number of
    arguments. */
-static Object *gc_function(Eval *ev, const Expr *e, const GCFunction *gf)
+/* sys's functions. Each takes one argument, a new reference from eval(),
+   which sys.getrefcount() counts, as CPython's does: the count is one
+   higher than the references the program holds. */
+static Object *sys_function(Eval *ev, const Expr *e, const char *name)
 {
-    if (!ev->gc_imported) {
-        fail(ev, e->pos, "NameError: name 'gc' is not defined");
+    Object *a = eval(ev, e->v.Call.args.items[0]), *r;
+    if (!a)
+        return NULL;
+    if (strcmp(name, "getrefcount") == 0) {
+        r = int_new(a->refcnt);
+    } else if (strcmp(name, "_is_immortal") == 0) {
+        r = bool_from(is_immortal(a));
+    } else if (!is_str(a)) {
+        fail(ev, e->v.Call.args.items[0]->pos, "TypeError: %s() argument must be str, not %s",
+             name, a->type->name);
+        r = NULL;
+    } else if (strcmp(name, "intern") == 0) {
+        return str_intern(a, false);    /* takes the reference to a */
+    } else {
+        r = bool_from(((StrObject *)a)->interned != STR_NOT_INTERNED);
+    }
+    decref(a);
+    return r;
+}
+
+static Object *module_function(Eval *ev, const Expr *e, const ModuleFunction *mf)
+{
+    if (!ev->imported[module_index(mf->module)]) {
+        fail(ev, e->pos, "NameError: name '%s' is not defined", mf->module);
         return NULL;
     }
+    if (strcmp(mf->module, "sys") == 0)
+        return sys_function(ev, e, mf->name);
     ExprList args = e->v.Call.args;
-    const char *name = gf->name;
+    const char *name = mf->name;
     GCGeneration *g = gc_generations;
     if (strcmp(name, "collect") == 0) {
         int generation = NUM_GENERATIONS - 1;
@@ -866,9 +928,9 @@ static Object *call(Eval *ev, const Expr *e)
 {
     if (is_method_call(e))
         return method_call(ev, e);
-    const GCFunction *gf = gc_call(e);
-    if (gf)
-        return gc_function(ev, e, gf);
+    const ModuleFunction *mf = module_call(e);
+    if (mf)
+        return module_function(ev, e, mf);
     const char *name = e->v.Call.func->v.Name.id;
     ExprList args = e->v.Call.args;
     if (strcmp(name, "print") == 0)
@@ -899,10 +961,14 @@ static Object *eval_inner(Eval *ev, const Expr *e)
         case CONST_NONE: return incref(None);
         case CONST_FLOAT: return float_new(e->v.Constant.f);
         case CONST_STR:
-            /* A new str each time, as the ints: see "Where minipy differs". */
+            /* A constant made of letters, digits and underscores is
+               interned, as CPython's compiler interns it (intern_constants()
+               in Objects/codeobject.c); any other str is made each time. */
+            if (str_is_identifier_like(e->v.Constant.s, e->v.Constant.len))
+                return str_intern_utf8(e->v.Constant.s, e->v.Constant.len, false);
             return str_from_utf8(e->v.Constant.s, e->v.Constant.len);
         default:
-            /* A new int object each time: see "Where minipy differs". */
+            /* An int object each time, unless it is a small int. */
             r = int_from_decimal(e->v.Constant.s, e->v.Constant.len);
             return r ? r : raise(ev, e->pos);
         }
@@ -1226,8 +1292,9 @@ static Flow exec_inner(Eval *ev, const Stmt *s)
         return FLOW_NEXT;
     case Pass_kind:
         return FLOW_NEXT;
-    case Import_kind:           /* only gc, which eval_check() let through */
-        ev->gc_imported = true;
+    case Import_kind:           /* gc or sys, which eval_check() let through */
+        for (int i = 0; i < s->v.Import.names.n; i++)
+            ev->imported[module_index(s->v.Import.names.items[i]->name)] = true;
         return FLOW_NEXT;
     case Break_kind:
         return FLOW_BREAK;

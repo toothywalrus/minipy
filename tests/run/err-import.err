@@ -1,1 +1,1 @@
-tests/run/err-import.py:1:8: error: no modules yet but gc, which has only gc.collect()
+tests/run/err-import.py:1:8: error: no modules yet but gc and sys

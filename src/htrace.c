@@ -53,6 +53,23 @@ static void on_object(Object *o, bool made)
         h->freed = true;        /* drawn once more, as freed */
 }
 
+/* An immortal object the program came to that is not one of the statics
+   above: a small int, or an interned str made immortal, which a name's
+   str is. From then on it is drawn with the statics, by its repr. */
+static void note_shared(HTrace *tr, const Object *o)
+{
+    if (!o || !is_immortal(o))
+        return;
+    for (int i = 0; i < NSTATICS; i++)
+        if (statics[i].o == o)
+            return;
+    for (int i = 0; i < tr->nshared; i++)
+        if (tr->shared[i] == o)
+            return;
+    if (tr->nshared < HTRACE_SHARED)
+        tr->shared[tr->nshared++] = o;
+}
+
 /* The id and title an object is drawn with; false if it is not drawn.
    Once an object is freed, malloc() may hand its address to a new one
    before the next frame, so freed says which of the two is meant. */
@@ -62,6 +79,12 @@ static bool name_of(HTrace *tr, const Object *o, bool freed, char *id, char *tit
         if (statics[i].o == o) {
             snprintf(id, size, "%s", statics[i].id);
             snprintf(title, size, "%s", statics[i].title);
+            return true;
+        }
+    for (int i = 0; i < tr->nshared; i++)
+        if (tr->shared[i] == o) {
+            snprintf(id, size, "s%d", i + 1);
+            object_repr((Object *)o, title, size);
             return true;
         }
     for (int i = 0; i < tr->nobjs; i++)
@@ -178,8 +201,13 @@ static void object_item(HTrace *tr, const Object *o, const HObj *h, int64_t show
             field(out, false, buf, NULL, false);
         }
     }
-    if (h || is_int(o)) {
+    if (h || o == True || o == False) {
         snprintf(buf, sizeof buf, "value %s", h ? h->value : o == True ? "1" : "0");
+        field(out, false, buf, NULL, false);
+    } else if (o->type != &Type_Type && o->type != &NoneType_Type) {
+        char value[48];
+        object_repr((Object *)o, value, sizeof value);
+        snprintf(buf, sizeof buf, "value %s", value);
         field(out, false, buf, NULL, false);
     } else if (o->type == &Type_Type) {
         const TypeObject *t = (const TypeObject *)o;
@@ -260,6 +288,10 @@ static void frame(HTrace *tr, const Eval *ev, const char *text, const Object *on
         fputs(i ? ",\n     " : "", out);
         object_item(tr, statics[i].o, NULL, tr->static_shown[i], on);
     }
+    for (int i = 0; i < tr->nshared; i++) {
+        fputs(",\n     ", out);
+        object_item(tr, tr->shared[i], NULL, tr->shared[i]->refcnt, on);
+    }
     for (int i = 0; i < tr->nobjs; i++) {
         HObj *h = &tr->objs[i];
         fputs(",\n     ", out);
@@ -310,10 +342,10 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
     HTrace *tr = ctx;
     char text[400];
     if (!tr->frames)
-        frame(tr, ev, "Before the program runs, only the static objects exist. Each count is "
-              "1: the reference the interpreter itself holds. Every object's header points at "
-              "its type, and the types are objects too, whose type is type, itself included.",
-              NULL);
+        frame(tr, ev, "Before the program runs, only the static objects exist. They are "
+              "immortal: each count is 3 << 30, and incref() and decref() leave it there. "
+              "Every object's header points at its type, and the types are objects too, whose "
+              "type is type, itself included.", NULL);
     int n = line_prefix(tr, text, sizeof text);
     char *t = text + n;
     size_t room = sizeof text - (size_t)n;
@@ -386,12 +418,29 @@ void htrace_step(void *ctx, const Eval *ev, const EStep *s)
         break;
     }
     const Expr *e = s->expr;
+    note_shared(tr, s->value);
     const char *v = title_of(tr, s->value, false);
+    const HObj *made = s->value ? find(tr, s->value) : NULL;
+    bool interned = s->value && is_str(s->value) &&
+                    ((const StrObject *)s->value)->interned != STR_NOT_INTERNED;
     switch (e->kind) {
     case Constant_kind:
-        if (e->v.Constant.kind == CONST_INT)
+        if (s->value && int_is_small(s->value))
+            snprintf(t, room, "eval() returns the small int %s, made when minipy started: "
+                     "immortal, so its count does not change.", v);
+        else if (e->v.Constant.kind == CONST_INT)
             snprintf(t, room, "eval() makes a new int object, %s, for the constant %.*s and "
                      "returns the one reference to it.", v, e->v.Constant.len, e->v.Constant.s);
+        else if (interned && made && made->shown < 0)
+            snprintf(t, room, "eval() makes a new str object, %s, for the constant, interns "
+                     "it, and returns the one reference to it; the table of interned strs "
+                     "holds no reference.", v);
+        else if (interned && is_immortal(s->value))
+            snprintf(t, room, "eval() finds the constant in the table of interned strs: %s, "
+                     "the str of a name, immortal.", v);
+        else if (interned)
+            snprintf(t, room, "eval() finds the constant in the table of interned strs, %s, "
+                     "and returns a new reference to it.", v);
         else if (e->v.Constant.kind == CONST_FLOAT || e->v.Constant.kind == CONST_STR)
             snprintf(t, room, "eval() makes a new %s object, %s, for the constant and "
                      "returns the one reference to it.", s->value->type->name, v);

@@ -40,6 +40,7 @@ static Object *str_alloc(int64_t length, uint32_t maxchar)
     s->hash = -1;
     s->kind = kind;
     s->ascii = maxchar < 0x80;
+    s->interned = STR_NOT_INTERNED;
     memset((char *)(s + 1) + length * kind, 0, kind);
     return &s->base;
 }
@@ -195,8 +196,12 @@ char *str_as_utf8(const Object *o, int64_t *len, bool strict)
 
 /* -------------------------------------------------------------- slots */
 
+static void interned_remove(Object *s);
+
 static void str_dealloc(Object *self)
 {
+    if (as_str(self)->interned == STR_INTERNED_MORTAL)
+        interned_remove(self);
     if (object_hook)
         object_hook(self, false);
     object_freed(self);
@@ -293,6 +298,155 @@ static int64_t str_hash(Object *self)
     s->hash = h;
     str_step((StrStep){ .kind = STR_HASH, .a = self, .cached = false });
     return h;
+}
+
+/* --------------------------------------------------------- interning */
+
+/* The table of interned strs: open addressing on the hash of the code
+   points as stored, the str's own hash, in a power-of-two array kept at
+   most half full. CPython keeps its interned strs in a dict whose two
+   references to each, as key and value, are not counted (intern_common()
+   gives them back); minipy's table holds a pointer, and no reference
+   either: a mortal interned str is freed by its count, and str_dealloc()
+   takes it out of the table. */
+static Object **interned;
+static int64_t interned_used, interned_size;     /* size: 0 or a power of 2 */
+
+static uint64_t text_hash(const void *data, int64_t size)
+{
+    return size > 0 ? siphash13(0, 0, data, size) : 0;
+}
+
+static uint64_t str_text_hash(const Object *s)
+{
+    return text_hash(str_data(s), as_str(s)->length * as_str(s)->kind);
+}
+
+/* The slot of the interned str with this text (kind bytes per code
+   point), or of the empty slot where it would go. */
+static int64_t interned_slot(const void *data, int64_t length, uint8_t kind)
+{
+    uint64_t mask = (uint64_t)interned_size - 1;
+    for (uint64_t i = text_hash(data, length * kind) & mask;; i = (i + 1) & mask) {
+        Object *t = interned[i];
+        if (!t || (as_str(t)->length == length && as_str(t)->kind == kind &&
+                   memcmp(str_data(t), data, (size_t)(length * kind)) == 0))
+            return (int64_t)i;
+    }
+}
+
+static void interned_grow(void)
+{
+    Object **old = interned;
+    int64_t old_size = interned_size;
+    interned_size = interned_size ? 2 * interned_size : 64;
+    interned = calloc((size_t)interned_size, sizeof *interned);
+    if (!interned) {
+        perror("minipy");
+        exit(2);
+    }
+    for (int64_t i = 0; i < old_size; i++)
+        if (old[i]) {
+            const StrObject *t = as_str(old[i]);
+            interned[interned_slot(str_data(old[i]), t->length, t->kind)] = old[i];
+        }
+    free(old);
+}
+
+/* Take s out, and put back the strs after it that its slot had pushed
+   along (deletion from a linear-probing table). */
+static void interned_remove(Object *s)
+{
+    uint64_t mask = (uint64_t)interned_size - 1;
+    uint64_t i = str_text_hash(s) & mask;
+    while (interned[i] != s)
+        i = (i + 1) & mask;
+    interned[i] = NULL;
+    interned_used--;
+    for (i = (i + 1) & mask; interned[i]; i = (i + 1) & mask) {
+        Object *t = interned[i];
+        interned[i] = NULL;
+        interned[interned_slot(str_data(t), as_str(t)->length, as_str(t)->kind)] = t;
+    }
+}
+
+/* As CPython's immortalize_interned(): the debug build's total stops
+   counting the references the str had, since decref() will no longer
+   take them away. */
+static void immortalize(Object *s)
+{
+#ifdef REF_DEBUG
+    ref_total -= s->refcnt;
+#endif
+    s->refcnt = IMMORTAL_REFCNT;
+    as_str(s)->interned = STR_INTERNED_IMMORTAL;
+}
+
+Object *str_intern(Object *s, bool immortal)
+{
+    StrObject *x = as_str(s);
+    if (x->interned == STR_NOT_INTERNED) {
+        if (2 * (interned_used + 1) > interned_size)
+            interned_grow();
+        int64_t i = interned_slot(str_data(s), x->length, x->kind);
+        if (interned[i]) {              /* the same text, interned first */
+            decref(s);
+            s = incref(interned[i]);
+        } else {
+            interned[i] = s;
+            interned_used++;
+            x->interned = STR_INTERNED_MORTAL;
+        }
+    }
+    if (immortal && as_str(s)->interned == STR_INTERNED_MORTAL)
+        immortalize(s);
+    return s;
+}
+
+Object *str_intern_utf8(const char *text, int64_t len, bool immortal)
+{
+    if (interned_size) {
+        const unsigned char *u = (const unsigned char *)text;
+        bool ascii = true;
+        for (int64_t i = 0; i < len && ascii; i++)
+            ascii = u[i] < 0x80;
+        /* An ASCII text's UTF-8 bytes are its code points as a kind 1
+           str stores them, so the table can be searched without a str. */
+        if (ascii) {
+            Object *t = interned[interned_slot(text, len, 1)];
+            if (t) {
+                if (immortal && as_str(t)->interned == STR_INTERNED_MORTAL)
+                    immortalize(t);
+                return incref(t);
+            }
+        }
+    }
+    return str_intern(str_from_utf8(text, len), immortal);
+}
+
+bool str_is_identifier_like(const char *s, int64_t len)
+{
+    for (int64_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (!(c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+              (c >= 'A' && c <= 'Z')))
+            return false;
+    }
+    return true;
+}
+
+void str_interned_clear(void)
+{
+    for (int64_t i = 0; i < interned_size; i++) {
+        Object *t = interned[i];
+        if (t && as_str(t)->interned == STR_INTERNED_IMMORTAL)
+            str_dealloc(t);
+        else if (t)             /* still alive: a leak --refs will report */
+            as_str(t)->interned = STR_NOT_INTERNED;
+    }
+    free(interned);
+    interned = NULL;
+    interned_used = interned_size = 0;
 }
 
 /* --------------------------------------------------------- comparison */

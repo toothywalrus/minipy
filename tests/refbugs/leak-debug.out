@@ -1,6 +1,6 @@
-[0, 1, 4]
+[1000000, 1002001, 1004004]
 [refs] total references: 3
-[refs] alive: int #2, refcnt 1: 0
-[refs] alive: int #3, refcnt 1: 1
-[refs] alive: int #4, refcnt 1: 4
+[refs] alive: int #2, refcnt 1: 1000000
+[refs] alive: int #3, refcnt 1: 1002001
+[refs] alive: int #4, refcnt 1: 1004004
 [refs] 3 objects alive: 4 made, 1 freed; static objects back to their starting counts

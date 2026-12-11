@@ -22,19 +22,19 @@ import sys
 
 # Programs whose difference from CPython is intended at this lesson.
 EXPECTED = {
-    "identity.py": "minipy makes a new int object for every constant and result",
     "invert-bool.py": "CPython also warns, on stderr, that ~ on a bool is deprecated",
     "err-complex.py": "a negative number to a fractional power is complex; minipy has no complex numbers",
     "err-slice.py": "no slices yet",
     "err-def.py": "no functions yet",
-    "err-call.py": "no calls yet but print(), type(), len(), str(), repr(), hash(), a list's append() and pop(), and gc's functions",
+    "err-call.py": "no calls yet but print(), type(), len(), str(), repr(), hash(), a list's append() and pop(), and gc's and sys's functions",
     "err-tuple-append.py": "CPython's traceback adds a hint: Did you mean to use a 'list' object?",
     "err-print-name.py": "functions are not objects yet",
     "err-assign-type.py": "a call names its function directly, so the name cannot be assigned to",
-    "err-import.py": "no modules yet but gc",
+    "err-import.py": "no modules yet but gc and sys",
     "err-gc-name.py": "modules are not objects yet: gc can only be used in calls",
     "err-gc-args.py": "minipy checks the number of arguments before the program runs",
     "err-gc-unknown.py": "minipy's gc has only seven of CPython's functions",
+    "err-sys-unknown.py": "minipy's sys has only four of CPython's functions",
     "gens-auto.py": "CPython counts the containers it makes for itself too, and reuses freed lists without counting them",
     "err-gc-before.py": "CPython's NameError adds a hint: Did you forget to import 'gc'?",
 }

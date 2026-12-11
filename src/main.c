@@ -1,6 +1,6 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 17 it runs programs whose values are objects: ints of any size,
+ * At lesson 18 it runs programs whose values are objects: ints of any size,
  * floats, strs, lists, tuples, dicts, bools, None and types, with operators
  * found in the types' slots.
  *   minipy file.py                run the program
@@ -163,7 +163,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 17: generations.\n", stderr);
+          "This is minipy at lesson 18: small ints, interning and immortal objects.\n", stderr);
     return 2;
 }
 
@@ -402,6 +402,7 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
         ctrace_end(&ctr);
     if (mode == RUN_TRACE_GENS && checked)
         ntrace_end(&ntr);
+    eval_clear_interned();
     arena_free(&arena);
     if (mode == RUN_REFS)
         refs_report(stderr);

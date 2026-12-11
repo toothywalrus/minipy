@@ -6,7 +6,7 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-17` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-18` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
@@ -14,7 +14,8 @@ and the types themselves. Operators, comparisons and truth are found in slots on
 the operands' types, and the variables are entries in a dict. Reference
 counts free objects as soon as nothing refers to them, and a cycle
 collector frees the rings of lists, tuples and dicts that only refer to
-each other.
+each other. Some objects are made once and shared: the ints from -5 to
+1024, interned strs, and the static objects, which are immortal.
 
 ## Build and test
 
@@ -219,14 +220,37 @@ with equal values, in any order), `repr()` (a dict inside itself shows as
 several at once (`del a, b[1]`); the parser accepts any target, and the
 evaluator refuses attributes.
 
-`import gc` is the only import. There are no module objects, so a call
-of one of its functions is recognized by its shape, and these are the
-ones minipy has, with CPython's arguments and errors: `gc.collect()`
-and `gc.collect(generation)`, which return the number of unreachable
-containers found, `gc.get_count()`, `gc.get_threshold()`,
+`import gc` and `import sys` are the only imports. There are no module
+objects, so a call of one of their functions is recognized by its shape,
+and these are the ones minipy has, with CPython's arguments and errors:
+`gc.collect()` and `gc.collect(generation)`, which return the number of
+unreachable containers found, `gc.get_count()`, `gc.get_threshold()`,
 `gc.set_threshold(t0[, t1[, t2]])`, `gc.enable()`, `gc.disable()` and
-`gc.isenabled()`. A wrong number of arguments, or another name, is
-refused before the program runs.
+`gc.isenabled()`; `sys.getrefcount(x)`, `sys.intern(s)`,
+`sys._is_immortal(x)` and `sys._is_interned(s)`. A wrong number of
+arguments, or another name, is refused before the program runs.
+
+## Shared objects
+
+The ints from -5 to 1024 are made once, in a static array, when minipy
+starts (`int_small_init()` in `src/intobject.c`), and every computation
+that comes to one of them returns it instead of a new object, as CPython
+3.15 does: `int_new()` before allocating, `finish()` after the digit
+loops, as CPython's `maybe_small_long()`. A str constant made only of
+ASCII letters, digits and underscores is interned the first time it is
+evaluated: equal constants are one object, kept in a table that holds no
+reference to it, and freed by its count like any other (`str_intern()`
+in `src/strobject.c`, after CPython's `intern_common()`). The names'
+strs are interned too, and immortal. `sys.intern()` interns any str.
+
+An immortal object is one whose count is at least `IMMORTAL_REFCNT`,
+`3 << 30`, CPython's value on 64-bit machines: `incref()` and `decref()`
+test for it and leave the count alone, so it is never freed by its
+count. The static objects (`None`, `True`, `False`, `NotImplemented`, the
+types), the small ints and the names' strs are immortal;
+`sys.getrefcount()` of one is 3221225472, as in CPython. The immortal
+interned strs are freed at the very end, after the last collection
+(`str_interned_clear()`).
 
 `hash()` works for ints, floats, bools, strs, tuples of hashable items,
 `None` and the types; a list is unhashable, as in CPython. Ints
@@ -301,11 +325,13 @@ line printed, a branch taken.
 `--refs` runs the program, then prints on stderr how many objects are
 still alive, how many were made and freed (not counting the dict of
 variables and the names' strs, which the interpreter makes before the
-program runs and frees after it), and any static object (`None`,
-`True`, `False`, the types) whose count is not back to 1, the reference
-the interpreter holds. Static objects are never freed: a count of one
-that reaches 0 is a bug, and minipy stops with a fatal error. Instances do
-not count as references to their type, since the types are static. When
+program runs and frees after it, nor the small ints, which are never
+made or freed), and any static object (`None`, `True`, `False`, the
+types) whose count is not back where it started. Since lesson 18 the
+static objects are immortal, and that line always says they are back:
+a missing `incref()` of `None` can no longer be seen, and does no harm.
+Instances do not count as references to their type, since the types are
+static. When
 the program freed objects nested deeper than 1,000, it also says how many
 frees were put off (below).
 
@@ -319,8 +345,10 @@ header, as CPython's `Py_TRACE_REFS` build did until 3.12, with each
 object's number in the order the program made it (the interpreter's own
 objects get 0). `./minipy-debug --refs` prints the total, which
 should be 0 at the end, and each object left alive with its type, number,
-count and repr, before the line above. Unlike CPython's total, minipy's
-counts the static objects' references too.
+count and repr, before the line above. As in CPython, references to
+immortal objects are not in the total: `incref()` and `decref()` return
+before they count, and a str made immortal takes its count out of the
+total, as CPython's `immortalize_interned()` does.
 
 The rules for references, new, borrowed and taken over, are in the
 comment above `incref()` in `src/object.h`, and every function's comment
@@ -339,6 +367,8 @@ minipy counts the depth and keeps a `realloc()`ed array.
 `del` of a name, expression statement and variable released at the end:
 the variables, the objects they point at with their counts, and the type
 objects. A frame that frees an object names the objects freed in turn.
+The immortal objects a program comes to, small ints and the names' strs,
+are drawn with the static ones, by their repr.
 
 `--trace-ops` writes one JSON frame per step of `binary_op()`, or of
 `inplace_op()` for `+=` and `*=`: the operands, the slot read in each
@@ -485,8 +515,9 @@ the expected `--trace-int` output, `NAME.str.json` the expected
 `--trace-str` output, `NAME.list.json` the expected `--trace-list`
 output, `NAME.dict.json` the expected `--trace-dict` output,
 `NAME.names.json` the expected `--trace-names` output, `NAME.gc.json`
-the expected `--trace-gc` output and `NAME.collect.json` the expected
-`--trace-collect` output. The expected
+the expected `--trace-gc` output, `NAME.collect.json` the expected
+`--trace-collect` output and `NAME.gens.json` the expected `--trace-gens`
+output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
