@@ -59,9 +59,8 @@ int is freed while the dict still points at it. On line 39 the dict is
 freed and gives back its reference to the int, in memory that is no
 longer the int's.
 
-Neither bug is in the interpreter. They are two test programs linked
-with minipy's object files, `src/` without `main.c`, so that the tools
-can be shown catching them without breaking minipy. The `Makefile` builds
+Neither bug is in the interpreter: they are two test programs linked
+with minipy's object files, `src/` without `main.c`. The `Makefile` builds
 each one twice
 (@@link minipy Makefile "# The planted reference counting bugs" "+9"@@):
 
@@ -82,21 +81,21 @@ prints `--refs`:
 @@rec leak-asan.txt@@```
 
 Three objects are alive, four were made and one was freed. That is all
-the counts can say: there is a leak, and how many objects it holds. They
-do not say which three, and in a program that makes millions of objects,
-that is the question.
+the counts can say: there is a leak, of three objects. Which three is
+the question, in a program that makes millions.
 
 ## A debug build
 
 `make minipy-debug` compiles the same sources with `REF_DEBUG` defined,
 which adds two things. The first is a total of the references held,
-which `incref()` and `decref()` keep
-(@@link minipy src/object.h "/* The debug build's count of every~-1" "+31"@@):
+which `incref()` keeps
+(@@link minipy src/object.h "/* The debug build's count of every~-1" "+14"@@):
 
 ```c
-@@code minipy src/object.h "/* The debug build's count of every~-1" "+31"@@```
+@@code minipy src/object.h "/* The debug build's count of every~-1" "+14"@@```
 
-A new object adds 1 as well, for the reference its maker receives. If
+`decref()` takes 1 away in the same way, and a new object adds 1, for
+the reference its maker receives. If
 every rule is kept, the total equals the sum of all the counts, less the
 static objects' starting 1s, and it is 0 once everything is freed.
 
@@ -118,14 +117,11 @@ counted objects made and freed in each type's file
 
 The list is circular, through a placeholder object `live` that is never
 freed, so that linking and unlinking need no special case for the first
-or last object. At the end, `refs_report()` starts by printing the total
-and walking the list
-(@@link minipy src/object.c "void refs_report(FILE *out)" "+14"@@):
-
-```c
-@@code minipy src/object.c "void refs_report(FILE *out)" "+14"@@```
-
-The same `leak.c`, built with `REF_DEBUG`:
+or last object. At the end, `refs_report()`
+(@@link minipy src/object.c "void refs_report(FILE *out)" "+14"@@)
+prints the total, then walks the list and prints each object left with
+its type, number, count and repr. The same `leak.c`, built with
+`REF_DEBUG`:
 
 ```text
 @@rec leak.txt@@```
@@ -297,16 +293,14 @@ the count before it decrements
 ```c
 @@code cpy Include/refcount.h 392 402@@```
 
-A freed object's count would be meaningless, but the debug build's
-memory allocator fills every block it frees with the byte `0xDD`
-(`PYMEM_DEADBYTE`,
+The debug build's memory allocator fills every block it frees with the
+byte `0xDD` (`PYMEM_DEADBYTE`,
 @@link cpy Objects/obmalloc.c 3150 3172@@), so a count read from a freed
-object reads as `0xDDDDDDDD`, past the second limit, and the check stops
-the program with "object has negative ref count". That works only until
-the allocator hands the block to a new object. We did not get the check
-to fire in a run: our attempts with `ctypes` freed a list whose block was
-reused before the extra `Py_DecRef()`, which then changed some other
-object's count. CPython can also be built with AddressSanitizer,
+object comes out as `0xDDDDDDDD`, past the second limit, and the check
+stops the program with "object has negative ref count", until the
+block is handed to a new object. We did not see the check fire: in our
+attempts with `ctypes`, the freed list's block was reused before the
+extra `Py_DecRef()`, which then lowered some other object's count. CPython can also be built with AddressSanitizer,
 `--with-address-sanitizer`
 ([configure.ac#L3495-L3503](https://github.com/python/cpython/blob/v3.15.2/configure.ac#L3495-L3503));
 that build was not tried here.
@@ -417,10 +411,9 @@ C exercises build like the planted bugs: copy the file into
    do both builds say then?
 
    {{< answer >}}
-   `ex/ex3.c`, with `return incref(value);`:
-
-   ```c
-@@file ex/ex3.c 3@@   ```
+   `ex/ex3.c` is `uaf.c` with `return incref(value);` in `first_value()`
+   and the comments changed to match
+   ([tools/lesson14/ex/ex3.c](https://github.com/toothywalrus/minipy/blob/lesson-14/tools/lesson14/ex/ex3.c)):
 
    ```text
 @@rec ex3.txt 3@@   ```
