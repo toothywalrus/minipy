@@ -28,8 +28,6 @@ cp -R "$HERE/lesson17/ex" "$HERE/lesson17/cpy" .
 cp "$HERE/lesson17/captions.py" .
 
 run() {  # run CMD: append "$ CMD" and its stdout and stderr to $F
-
-run() {  # run CMD: append "$ CMD" and its stdout and stderr to $F
     printf '$ %s\n' "$*" >> "$F"
     sh -c "$*" >> "$F" 2>&1 || true
 }
