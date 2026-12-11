@@ -22,6 +22,13 @@
 # The debug build (minipy-debug) also prints the total of references held,
 # which must be 0.
 #
+# Then tests/cycles/NAME.py, programs that make reference cycles, with
+# `minipy --refs NAME.py`:
+#
+#   NAME.out   expected stdout
+#   NAME.refs  expected last line of stderr, the --refs report, which says
+#              how many objects the cycles left alive
+#
 # Then the traces: tests/traces/NAME.json is the expected output of
 # `minipy --trace examples/NAME.py`, tests/traces/NAME.expr.json that of
 # `minipy --trace-expr examples/NAME.py`, NAME.stmt.json that of
@@ -33,8 +40,9 @@
 # `minipy --trace-int examples/NAME.py`, NAME.str.json that of
 # `minipy --trace-str examples/NAME.py`, NAME.list.json that of
 # `minipy --trace-list examples/NAME.py`, NAME.dict.json that of
-# `minipy --trace-dict examples/NAME.py`, and NAME.names.json that of
-# `minipy --trace-names examples/NAME.py`.
+# `minipy --trace-dict examples/NAME.py`, NAME.names.json that of
+# `minipy --trace-names examples/NAME.py`, and NAME.gc.json that of
+# `minipy --trace-gc examples/NAME.py`.
 #
 #   sh tests/run.sh ./minipy
 MINIPY=${1:-./minipy}
@@ -90,6 +98,18 @@ for f in tests/run/*.py; do
     esac
 done
 
+for f in tests/cycles/*.py; do
+    base=${f%.py}
+    "$MINIPY" --refs "$f" > "$tmp/out" 2> "$tmp/err"
+    status=$?
+    tail -n 1 "$tmp/err" > "$tmp/last"
+    ok=1
+    check "$f" stdout "$base.out" "$tmp/out" || ok=0
+    check "$f" "--refs report" "$base.refs" "$tmp/last" || ok=0
+    [ "$status" -eq 0 ] || { echo "FAIL $f: exit status $status, expected 0"; ok=0; }
+    if [ "$ok" -eq 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); fi
+done
+
 for t in tests/traces/*.json; do
     name=$(basename "$t" .json)
     case $name in
@@ -104,6 +124,7 @@ for t in tests/traces/*.json; do
         *.list) mode=--trace-list; name=${name%.list} ;;
         *.dict) mode=--trace-dict; name=${name%.dict} ;;
         *.names) mode=--trace-names; name=${name%.names} ;;
+        *.gc) mode=--trace-gc; name=${name%.gc} ;;
         *) mode=--trace ;;
     esac
     "$MINIPY" "$mode" "examples/$name.py" > "$tmp/trace" 2> /dev/null

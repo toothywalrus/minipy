@@ -1,4 +1,5 @@
-"""Run every tests/run/NAME.py with minipy and with CPython, and compare:
+"""Run every tests/run/NAME.py and tests/cycles/NAME.py with minipy and with
+CPython, and compare:
 
     python3 tests/compare-run.py ./minipy
 
@@ -54,7 +55,7 @@ def minipy_error(stderr):
 def main():
     exe = sys.argv[1] if len(sys.argv) > 1 else "./minipy"
     counts = {"same": 0, "expected": 0, "DIFFERS": 0}
-    for path in sorted(glob.glob("tests/run/*.py")):
+    for path in sorted(glob.glob("tests/run/*.py")) + sorted(glob.glob("tests/cycles/*.py")):
         name = path.split("/")[-1]
         py = subprocess.run(["python3", path], capture_output=True, text=True, errors="surrogateescape",
                             env=dict(os.environ, PYTHONHASHSEED="0"))

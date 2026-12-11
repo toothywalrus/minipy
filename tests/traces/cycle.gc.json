@@ -1,0 +1,48 @@
+{"frames": [
+{"caption": "Line 2, a = [1]: list #2 is made.",
+ "rows": [{"label": "variables", "items": [
+  {"id": "v-a", "title": "a", "to": "h2"}]},
+ {"label": "lists, tuples and dicts", "items": [
+  {"id": "h2", "title": "list #2", "c": "new", "fields": [{"t": "refcnt 1"}, {"t": "[0] 1"}]}]}]},
+{"caption": "Line 3, b = [a]: list #3 is made. Counts: list #2 1 → 2.",
+ "rows": [{"label": "variables", "items": [
+  {"id": "v-a", "title": "a", "to": "h2"},
+  {"id": "v-b", "title": "b", "to": "h3"}]},
+ {"label": "lists, tuples and dicts", "items": [
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 2", "c": "new"}, {"t": "[0] 1"}]},
+  {"id": "h3", "title": "list #3", "c": "new", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]}]}]},
+{"caption": "Line 4, a.append(b): Counts: list #3 1 → 2.",
+ "rows": [{"label": "variables", "items": [
+  {"id": "v-a", "title": "a", "to": "h2"},
+  {"id": "v-b", "title": "b", "to": "h3"}]},
+ {"label": "lists, tuples and dicts", "items": [
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 2"}, {"t": "[0] 1"}, {"t": "[1]", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 2", "c": "new"}, {"t": "[0]", "to": "h2"}]}]}]},
+{"caption": "Line 5, c = [a]: list #4 is made. Counts: list #2 2 → 3.",
+ "rows": [{"label": "variables", "items": [
+  {"id": "v-a", "title": "a", "to": "h2"},
+  {"id": "v-b", "title": "b", "to": "h3"},
+  {"id": "v-c", "title": "c", "to": "h4"}]},
+ {"label": "lists, tuples and dicts", "items": [
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 3", "c": "new"}, {"t": "[0] 1"}, {"t": "[1]", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 2"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h4", "title": "list #4", "c": "new", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]}]}]},
+{"caption": "Line 6, del a, b: Counts: list #2 3 → 2, list #3 2 → 1.",
+ "rows": [{"label": "variables", "items": [
+  {"id": "v-c", "title": "c", "to": "h4"}]},
+ {"label": "lists, tuples and dicts", "items": [
+  {"id": "h2", "title": "list #2", "fields": [{"t": "refcnt 2", "c": "new"}, {"t": "[0] 1"}, {"t": "[1]", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "fields": [{"t": "refcnt 1", "c": "new"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h4", "title": "list #4", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]}]}]},
+{"caption": "Line 7, c = None: Counts: list #2 2 → 1. list #4 is freed. No variable reaches list #2 or list #3, yet they are alive: list #2's count is 1, a reference from list #3; list #3's count is 1, a reference from list #2. Reference counting alone will never free them.",
+ "rows": [{"label": "variables", "items": []},
+ {"label": "lists, tuples and dicts", "items": [
+  {"id": "h2", "title": "list #2", "c": "on", "fields": [{"t": "refcnt 1", "c": "new"}, {"t": "[0] 1"}, {"t": "[1]", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]},
+  {"id": "h4", "title": "list #4", "c": "gone", "fields": [{"t": "freed"}]}]}]},
+{"caption": "The program has ended, and the variables are gone. No variable reaches list #2 or list #3, yet they are alive: list #2's count is 1, a reference from list #3; list #3's count is 1, a reference from list #2. Reference counting alone will never free them.",
+ "rows": [{"label": "variables", "items": []},
+ {"label": "lists, tuples and dicts", "items": [
+  {"id": "h2", "title": "list #2", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "[0] 1"}, {"t": "[1]", "to": "h3"}]},
+  {"id": "h3", "title": "list #3", "c": "on", "fields": [{"t": "refcnt 1"}, {"t": "[0]", "to": "h2"}]}]}]}
+]}

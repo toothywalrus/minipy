@@ -1,6 +1,7 @@
 #!/bin/sh
-# Every program in tests/run and examples through every --trace-* mode of
-# the evaluator, with the build given (make sweep uses ./minipy-asan): a
+# Every program in tests/run, tests/cycles and examples through every
+# --trace-* mode of the evaluator, with the build given (make sweep uses
+# ./minipy-asan): a
 # run may stop with a program error (status 1) but never crash, and its
 # output must be valid JSON (python3 reads it). A program with a line
 # "# not swept" is left out: its traces would be too long to read back.
@@ -10,10 +11,10 @@ MINIPY=${1:-./minipy-asan}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 runs=0 bad=0
-for f in tests/run/*.py examples/*.py; do
+for f in tests/run/*.py tests/cycles/*.py examples/*.py; do
     grep -q '^# not swept' "$f" && continue
     for m in --trace-eval --trace-heap --trace-ops --trace-int --trace-str --trace-list \
-             --trace-dict --trace-names; do
+             --trace-dict --trace-names --trace-gc; do
         runs=$((runs + 1))
         "$MINIPY" "$m" "$f" > "$tmp/out" 2> "$tmp/err"
         st=$?

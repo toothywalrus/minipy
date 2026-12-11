@@ -6,7 +6,7 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-14` minipy runs programs. A tokenizer and a parser turn a file
+At `lesson-15` minipy runs programs. A tokenizer and a parser turn a file
 of statements into a syntax tree, and a tree-walking evaluator runs it.
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
@@ -25,7 +25,7 @@ make compare    # minipy's tokens against CPython's; needs python3 on PATH
 make compare-ast  # minipy's syntax trees against CPython's ast.dump()
 make fuzz       # random snippets through both tokenizers; needs python3 too
 make fuzz-ast   # random expressions, programs and soup through both parsers
-make compare-run  # every tests/run program through minipy and CPython
+make compare-run  # every tests/run and tests/cycles program through minipy and CPython
 make fuzz-eval  # random number expressions through both evaluators
 make fuzz-int   # random large ints through both: + - * // % & | ^ << >> /
 make fuzz-float # random doubles: minipy's float repr against CPython's
@@ -33,7 +33,7 @@ make fuzz-str   # random strs of every kind through both
 make fuzz-list  # random list operations: contents and room, against CPython's
 make fuzz-dict  # random dict operations: contents and index table, against CPython's
 make sweep      # every program through every evaluator trace mode, under ASan
-make expected   # rewrite tests/parse, tests/run and tests/traces; review the diff
+make expected   # rewrite tests/parse, tests/run, tests/cycles and tests/traces; review the diff
 ```
 
 The code is C11 plus a GCC/Clang format attribute that other compilers
@@ -52,6 +52,7 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-list examples/lists.py       # lists growing, and a tuple
 ./minipy --trace-dict examples/dicts.py       # a dict's index table and entries
 ./minipy --trace-names examples/names.py      # the dict that holds the variables
+./minipy --trace-gc examples/cycle.py         # containers, their references, and cycles
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -353,6 +354,15 @@ table was rebuilt. It leaves out the dict that holds the variables;
 `--trace-names` draws that one alone, a frame per top-level statement,
 with every search a name's use makes.
 
+`--trace-gc` writes one JSON frame per top-level statement, and one more
+after the variables are gone: the variables that refer to a list, tuple
+or dict, and every list, tuple and dict alive, with its count and its
+items, an item that is a container drawn as a pointer to it. Its caption
+names the containers made and freed and the counts that changed, and
+each container alive that no variable reaches, with the containers whose
+references keep its count above 0: a reference cycle, which reference
+counting alone never frees.
+
 ## What the parser accepts
 
 Statements: expressions, assignments (`a = b = 1`, with names,
@@ -411,8 +421,9 @@ the expected `--trace-decide` output, `NAME.eval.json` the expected
 output, `NAME.ops.json` the expected `--trace-ops` output, `NAME.int.json`
 the expected `--trace-int` output, `NAME.str.json` the expected
 `--trace-str` output, `NAME.list.json` the expected `--trace-list`
-output, `NAME.dict.json` the expected `--trace-dict` output and
-`NAME.names.json` the expected `--trace-names` output. The expected
+output, `NAME.dict.json` the expected `--trace-dict` output,
+`NAME.names.json` the expected `--trace-names` output and `NAME.gc.json`
+the expected `--trace-gc` output. The expected
 files were recorded from minipy and checked
 against CPython 3.15.2 with `make compare`: every file minipy accepts gives
 the same tokens as CPython except `non-ascii-string.py`, where minipy counts
@@ -432,7 +443,12 @@ CPython too, with `PYTHONHASHSEED=0`, and lists the differences; the ones minipy
 (no complex numbers, slices or functions yet, no shared ints) are
 listed with their reason in `tests/compare-run.py`. `tests/run.sh` also
 runs every one of them with `--refs` and fails if any object is left
-alive or any static object's count is not back to 1. `make fuzz-eval`
+alive or any static object's count is not back to 1.
+
+`tests/cycles/NAME.py` is a program that makes reference cycles, `NAME.out`
+its expected output and `NAME.refs` the expected last line of its `--refs`
+report: the number of objects its cycles leave alive, since minipy has no
+cycle collector yet. `make compare-run` runs these with CPython too. `make fuzz-eval`
 runs 3,000 random expressions of ints, large ints and floats through minipy
 and checks each against CPython's value (as `repr()` prints it) or
 exception, or, where minipy must stop with an error of its own, that it
@@ -462,8 +478,9 @@ first two it also checks the index table slot by slot, the table's size,
 `usable` and the number of entries, read from CPython's memory with
 `ctypes` (the docstring says how).
 
-`make sweep` runs every program in `tests/run` and `examples` through
-each of the evaluator's trace modes (`--trace-eval` to `--trace-names`)
+`make sweep` runs every program in `tests/run`, `tests/cycles` and
+`examples` through each of the evaluator's trace modes (`--trace-eval` to
+`--trace-gc`)
 with the AddressSanitizer build, and fails on a crash or on output that
 is not valid JSON. A trace writes bytes that are not UTF-8, such as
 those `print()` writes for a str with lone surrogates, as `\udcXX`
@@ -497,7 +514,7 @@ command whose output the lesson shows, with the python3 on PATH (CPython
 `ctypes` at that build's offsets). Each writes OUTDIR/NAME.txt, transcripts
 of the commands and their output, and trace.json, the lesson's figure. The
 scripts the commands run, `ex/` and `cpy/`, are in `tools/lessonNN/`, and
-the lessons show them in full. For lessons 12 to 14, which are generated
+the lessons show them in full. For lessons 12 to 15, which are generated
 from `tools/lessonNN/lesson.tmpl` (code excerpts from the tagged tree and
 CPython's, outputs from the transcripts), setting `CPYTHON` to a CPython
 v3.15.2 checkout also writes OUTDIR/index.md. Recorders exist from

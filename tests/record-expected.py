@@ -10,7 +10,9 @@ tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
 `--trace-heap`, NAME.ops.json from `--trace-ops`, NAME.int.json from
 `--trace-int`, NAME.str.json from `--trace-str`, NAME.list.json from
 `--trace-list`, NAME.dict.json from `--trace-dict`, NAME.names.json from
-`--trace-names`) on examples/NAME.py.
+`--trace-names`, NAME.gc.json from `--trace-gc`) on examples/NAME.py; and
+tests/cycles/NAME.out and NAME.refs from `minipy --refs NAME.py`, its
+stdout and the last line of its stderr.
 A NAME.err left over from an input that no longer fails is reported, not
 removed. Review the diff before committing.
 """
@@ -23,7 +25,7 @@ MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-d
          ".eval": "--trace-eval", ".heap": "--trace-heap", ".ops": "--trace-ops",
          ".int": "--trace-int", ".str": "--trace-str",
          ".list": "--trace-list", ".dict": "--trace-dict",
-         ".names": "--trace-names"}
+         ".names": "--trace-names", ".gc": "--trace-gc"}
 
 
 def main():
@@ -40,6 +42,12 @@ def main():
                 f.write(run.stderr)
         elif os.path.exists(base + ".err"):
             print(f"{base}.err: no error any more; remove it")
+    for path in sorted(glob.glob("tests/cycles/*.py")):
+        run = subprocess.run([exe, "--refs", path], capture_output=True)
+        with open(path[:-3] + ".out", "wb") as f:
+            f.write(run.stdout)
+        with open(path[:-3] + ".refs", "wb") as f:
+            f.write(run.stderr.splitlines(True)[-1])
     for path in sorted(glob.glob("tests/traces/*.json")):
         name, mode = os.path.basename(path)[:-5], "--trace"
         for suffix, m in MODES.items():
