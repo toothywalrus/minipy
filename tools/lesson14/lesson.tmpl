@@ -311,8 +311,9 @@ The first `Py_DecRef()` frees the `Node` while `p` still points at it,
 and the second stops at the check. The object is "freed" in the report
 because its type pointer reads as `0xDD` bytes too. The script uses an
 instance of a class, not a list: a freed list goes on a free list kept
-for reuse
-(@@link cpy Objects/listobject.c "_Py_FREELIST_FREE(lists, op, PyObject_GC_Del);" +0@@),
+for reuse while that has room
+(@@link cpy Objects/listobject.c "_Py_FREELIST_FREE(lists, op, PyObject_GC_Del);"~-1 +2@@,
+@@link cpy Include/internal/pycore_freelist.h "_PyFreeList_Push(struct _Py_freelist *fl" "    return 0;"~+1@@),
 not back to the allocator, so its block is not filled. The process id,
 thread id and address differ from run to run. CPython can also be built with AddressSanitizer,
 `--with-address-sanitizer`
@@ -363,7 +364,8 @@ extra fields are in its binary only.
   table as since 3.13. minipy has no extensions whose layout it must
   match.
 - **No check in `decref()`.** CPython's debug `Py_DECREF()` stops on a
-  count that is not positive or that looks like freed memory; minipy's
+  64-bit count that is not positive, as a freed and filled block's is,
+  or a 32-bit count near its maximum; minipy's
   leaves use after free to AddressSanitizer.
 - **The total is read only at the end.** There is no
   `sys.gettotalrefcount()` to read it while the program runs, and no
@@ -462,9 +464,11 @@ CPython v3.15.2:
 - [Doc/using/configure.rst#L963-L982](https://github.com/python/cpython/blob/v3.15.2/Doc/using/configure.rst#L963-L982) `--with-trace-refs`, and [Doc/whatsnew/3.13.rst#L2604-L2607](https://github.com/python/cpython/blob/v3.15.2/Doc/whatsnew/3.13.rst#L2604-L2607) its ABI since 3.13
 - [Objects/object.c#L176-L268](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L176-L268) the refchain hash table
 - [Objects/obmalloc.c#L3150-L3173](https://github.com/python/cpython/blob/v3.15.2/Objects/obmalloc.c#L3150-L3173) `_PyMem_DebugRawFree` and [Include/internal/pycore_pymem.h#L40-L41](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_pymem.h#L40-L41) the fill bytes, and @@link cpy Objects/object.c "_PyObject_IsFreed(PyObject *op)"~-1 +7@@ `_PyObject_IsFreed`, the "freed" in the report
-- @@link cpy Objects/listobject.c "_Py_FREELIST_FREE(lists, op, PyObject_GC_Del);" +0@@ a freed list kept for reuse
+- @@link cpy Objects/listobject.c "_Py_FREELIST_FREE(lists, op, PyObject_GC_Del);"~-1 +2@@ and @@link cpy Include/internal/pycore_freelist.h "_PyFreeList_Push(struct _Py_freelist *fl" "    return 0;"~+1@@ a freed list kept for reuse
 - [configure.ac#L3495-L3503](https://github.com/python/cpython/blob/v3.15.2/configure.ac#L3495-L3503) `--with-address-sanitizer`
 
 CPython v3.12.0:
 [Include/object.h#L65-L76](https://github.com/python/cpython/blob/v3.12.0/Include/object.h#L65-L76),
-the `_ob_next` and `_ob_prev` fields of the `Py_TRACE_REFS` build.
+the `_ob_next` and `_ob_prev` fields of the `Py_TRACE_REFS` build, and
+[#L166-L167](https://github.com/python/cpython/blob/v3.12.0/Include/object.h#L166-L167),
+first in `struct _object`.

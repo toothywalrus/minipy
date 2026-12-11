@@ -90,7 +90,8 @@ object header: the price of plainer code in the passes.
 
 Lists and dicts are tracked from the moment they are made, as in
 CPython (since 3.14, which dropped the untracking of dicts that hold no
-containers). A
+containers,
+@@link cpy Python/gc.c "In Python <= 3.13, we called untrack_dicts" +6@@). A
 tuple is different. It is made from items that already exist and never
 changes, so a tuple whose items are all ints and strs can never be in a
 cycle, and `tuple_done()` does not track it, in
@@ -280,7 +281,8 @@ minipy's objects run no code as they die.
 
 minipy gets the smallest `gc` module that will do. The parser accepts
 `import gc`, with the tree CPython 3.15 gives it, including 3.15's new
-`is_lazy` field, and refuses the forms it does not handle yet:
+`is_lazy` field
+(@@link cpy Parser/Python.asdl "| Import(alias* names, int? is_lazy)" +0@@), and refuses the forms it does not handle yet:
 
 ```text
 @@rec ast.txt@@```
@@ -354,7 +356,9 @@ the parser changed; it reported no difference.
 ## Where minipy differs
 
 - **No automatic collection.** CPython starts a collection on its own
-  when enough containers have been made since the last one, and only
+  once enough more containers have been made than freed since the last
+  one (@@link cpy Python/gc.c "gcstate->generations[0].count++;" +1@@,
+  @@link cpy Python/gc.c "if (gcstate->generations[0].count > 0) {" +1@@), and only
   looks at the youngest of them most of the time. Thresholds and
   generations are lesson 17. minipy collects only at `gc.collect()` and
   at the end.
