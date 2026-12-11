@@ -280,7 +280,8 @@ the constant `"spam"` twice:
 `./minipy --trace-heap examples/shared.py`: the variables, the objects
 they point at with their counts, and the type objects. The small ints a
 program comes to are drawn with the static objects; a heap object made
-in a step has a box around it.
+in a step has a box around it. The figure is wider than the page: scroll
+it sideways for 1024, the 1025s and the str.
 {{< /steps >}}
 
 The count of 1024 stays 3221225472 however many variables point at it;
@@ -373,9 +374,8 @@ the digits of the int `finish()` returns.
   ```text
 @@rec consts.txt 1 2 2@@  ```
 
-- **A table of pointers, not a dict**, and no static interned strs:
-  CPython's one-character Latin-1 strs and its empty str are laid out by
-  the C compiler, immortal from the start.
+- **A table of pointers, not a dict**, and no static strs: minipy's
+  one-character strs are made like any other.
 - **The free-threaded build** of CPython interns and makes immortal
   every str constant
   (@@link cpy Objects/codeobject.c "    // The free-threaded build interns (and immortalizes) all string constants" +0@@);

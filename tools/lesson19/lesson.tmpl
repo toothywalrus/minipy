@@ -113,8 +113,7 @@ into blocks when it is made; it is cut one block at a time, as the free
 list runs out.
 
 The pools of a size class that have a free block are on a list,
-`usedpools[]`. A full pool is on no list, and a pool whose blocks are
-all free goes back to its arena.
+`usedpools[]`; a full pool is on none.
 
 ## Handing out a block
 
@@ -129,10 +128,7 @@ of its free list, and the head moves on to the block it pointed at. When
 that was the last free block, `pymalloc_pool_extend()` takes the next
 block that was never handed out as the new free list, or, if there is
 none left, takes the full pool off the list
-(@@link cpy Objects/obmalloc.c "// Called when freelist is exhausted." "    pool->nextpool = next;"~+1@@):
-
-```c
-@@code cpy Objects/obmalloc.c "// Called when freelist is exhausted." "    pool->nextpool = next;"~+1@@```
+(@@link cpy Objects/obmalloc.c "// Called when freelist is exhausted." "    pool->nextpool = next;"~+1@@).
 
 With no pool for the class, `allocate_from_new_pool()` takes a free pool
 from the arena that has the fewest, so that the emptier arenas can
@@ -245,8 +241,8 @@ CPython takes them from `PyMem_Malloc()`, also pymalloc.
 {{< steps src="trace.json" widget="board" alt="The pools of minipy's allocator through examples/pool.py. Before the program, a pool of 64-byte blocks holds the variables' dict and a pool of 48-byte blocks the six names' strs. Each float goes into a pool of 32-byte blocks, at blocks 0, 1 and 2; del b frees block 1, which goes on the front of the free list, and d = 4.5 gets block 1 back. 10 ** 20 is an int of 48 bytes, put beside the names' strs, after seven blocks handed out and freed for the steps of the power. del a, c frees blocks 0 and 2, and the list [d, n] takes a block in a new pool of 80-byte blocks." >}}
 `./minipy --trace-pool examples/pool.py`: after each statement, each
 pool in use with its blocks as far as it has cut them, the object in
-each block or `free`, and the pool's free list. A block whose contents
-changed has a box around it.
+each block or `free`, and the pool's free list. A block just filled is
+shaded, and one just freed struck through.
 {{< /steps >}}
 
 The order of the free list is the point of the figure: after `del b`,

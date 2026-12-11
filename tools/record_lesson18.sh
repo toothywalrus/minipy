@@ -51,6 +51,10 @@ run "cc -DREF_DEBUG -Isrc -o leak-small ex/leak-small.c \$(ls src/*.c | grep -v 
 run ./leak-small
 run "make -s refbugs && tests/refbugs/leak-debug"
 F=$OUT/count.txt
+# Run each build once untimed: on the recording machine the first run of
+# a freshly built binary takes about 0.3 s longer, whatever it runs.
+./minipy-17 ex/count.py > /dev/null
+./minipy ex/count.py > /dev/null
 run /usr/bin/time -p ./minipy-17 --refs ex/count.py
 run /usr/bin/time -p ./minipy --refs ex/count.py
 F=$OUT/errors.txt

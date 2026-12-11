@@ -43,6 +43,10 @@ run "make -s refbugs"
 run "ASAN_OPTIONS=abort_on_error=0 MINIPY_MALLOC=malloc tests/refbugs/uaf-asan 2>&1 | grep -E 'ERROR|^READ|^freed|^ +#[0-3] ' | head -n 11"
 run "ASAN_OPTIONS=abort_on_error=0 tests/refbugs/uaf-asan 2>&1 | grep -E 'ERROR|^READ|^freed|^ +#[0-3] ' | head -n 11"
 F=$OUT/alloc.txt
+# Run each way once untimed first: a freshly built binary's first run
+# takes about 0.3 s longer on the recording machine, whatever it runs.
+./minipy ex/churn.py > /dev/null
+MINIPY_MALLOC=malloc ./minipy ex/churn.py > /dev/null
 run /usr/bin/time -p ./minipy --alloc-stats ex/churn.py
 run MINIPY_MALLOC=malloc /usr/bin/time -p ./minipy --alloc-stats ex/churn.py
 
