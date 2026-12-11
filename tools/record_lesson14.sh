@@ -56,6 +56,8 @@ for e in "[]" "[300]" "[1025]" "[1025, 1026]"; do
     run "python3.15d -X showrefcount cpy/leak.py '$e'"
 done
 F=$OUT/hunt.txt; run python3.15d cpy/hunt.py
+# Read from stdin, so that the fatal error names <stdin>, not the path
+F=$OUT/uaf-py.txt; run 'python3.15d - < cpy/uaf.py; echo "exit status $?"'
 
 F=$OUT/tests.txt
 run "make -s test; make -s check | tail -4; make -s compare-run | tail -1"

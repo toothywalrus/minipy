@@ -156,7 +156,7 @@ In that build `Py_INCREF()` ends by adding to a total
 and `Py_DECREF()` subtracts from it in the same way, skipping immortal
 objects. `_Py_NewReference()`, which every new object goes through, adds
 1 for the first reference
-(@@link cpy Objects/object.c 2759 2765@@).
+(@@link cpy Objects/object.c 2759 2766@@).
 The total is not one global any more. With the GIL, it is a field of the
 interpreter's state, and in the free-threaded build each thread keeps its
 own, so that no two threads write the same word
@@ -208,7 +208,7 @@ grew over each run
 The first runs are warm-ups, left out so that the total can settle, and
 the test is reported as leaking if the total grew by at least 1 in every
 run after them
-([#L200-L217](https://github.com/python/cpython/blob/v3.15.2/Lib/test/libregrtest/refleak.py#L200-L217)).
+([#L202-L218](https://github.com/python/cpython/blob/v3.15.2/Lib/test/libregrtest/refleak.py#L202-L218)).
 `cpy/hunt.py` does the same on a small scale:
 
 {{< fold "cpy/hunt.py" >}}
@@ -236,7 +236,7 @@ missing above shows, so what follows is from the source and was not run.
 
 Up to 3.12 the list ran through two pointers, `_ob_next` and `_ob_prev`,
 added at the start of every object's header
-([Include/object.h#L64-L75 at v3.12.0](https://github.com/python/cpython/blob/v3.12.0/Include/object.h#L64-L75)),
+([Include/object.h#L65-L76 at v3.12.0](https://github.com/python/cpython/blob/v3.12.0/Include/object.h#L65-L76)),
 which made such a build incompatible with extensions compiled for any
 other. Since 3.13 the objects are kept in a hash table keyed by address
 instead, and the build is compatible with the others
@@ -295,12 +295,26 @@ the count before it decrements
 
 The debug build's memory allocator fills every block it frees with the
 byte `0xDD` (`PYMEM_DEADBYTE`,
-@@link cpy Objects/obmalloc.c 3150 3172@@), so a count read from a freed
-object comes out as `0xDDDDDDDD`, past the second limit, and the check
-stops the program with "object has negative ref count", until the
-block is handed to a new object. We did not see the check fire: in our
-attempts with `ctypes`, the freed list's block was reused before the
-extra `Py_DecRef()`, which then lowered some other object's count. CPython can also be built with AddressSanitizer,
+@@link cpy Objects/obmalloc.c 3150 3173@@). Read from a freed object,
+the 64-bit `ob_refcnt_full` is then `0xDDDDDDDDDDDDDDDD`, negative as a
+signed number, and the first test stops the program, as long as the
+block has not been handed to a new object. `cpy/uaf.py` makes the
+mistake of `uaf.c` from Python, with `ctypes`:
+
+```python
+@@file cpy/uaf.py@@```
+
+```text
+@@rec uaf-py.txt@@```
+
+The first `Py_DecRef()` frees the `Node` while `p` still points at it,
+and the second stops at the check. The object is "freed" in the report
+because its type pointer reads as `0xDD` bytes too. The script uses an
+instance of a class, not a list: a freed list goes on a free list kept
+for reuse
+(@@link cpy Objects/listobject.c "_Py_FREELIST_FREE(lists, op, PyObject_GC_Del);" +0@@),
+not back to the allocator, so its block is not filled. The process id,
+thread id and address differ from run to run. CPython can also be built with AddressSanitizer,
 `--with-address-sanitizer`
 ([configure.ac#L3495-L3503](https://github.com/python/cpython/blob/v3.15.2/configure.ac#L3495-L3503));
 that build was not tried here.
@@ -439,17 +453,18 @@ CPython v3.15.2:
 
 - [Include/object.h#L54-L57](https://github.com/python/cpython/blob/v3.15.2/Include/object.h#L54-L57) `Py_DEBUG` implies `Py_REF_DEBUG`
 - [Include/refcount.h#L300-L306](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L300-L306) `Py_INCREF` adds to the total
-- [Include/refcount.h#L390-L410](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L390-L410) `Py_DECREF` in a debug build: the check, then the total
+- [Include/refcount.h#L390-L412](https://github.com/python/cpython/blob/v3.15.2/Include/refcount.h#L390-L412) `Py_DECREF` in a debug build: the check, then the total
 - [Objects/object.c#L83-L158](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L83-L158) `reftotal_add`, `get_global_reftotal`: where the total lives
-- [Objects/object.c#L2759-L2765](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L2759-L2765) `_Py_NewReference`
+- [Objects/object.c#L2759-L2766](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L2759-L2766) `_Py_NewReference`
 - [Python/sysmodule.c#L2036-L2047](https://github.com/python/cpython/blob/v3.15.2/Python/sysmodule.c#L2036-L2047) `sys.gettotalrefcount`
 - [Doc/using/cmdline.rst#L553-L556](https://github.com/python/cpython/blob/v3.15.2/Doc/using/cmdline.rst#L553-L556) and [Python/pylifecycle.c#L2590-L2595](https://github.com/python/cpython/blob/v3.15.2/Python/pylifecycle.c#L2590-L2595) `-X showrefcount`
-- [Lib/test/libregrtest/refleak.py#L140-L217](https://github.com/python/cpython/blob/v3.15.2/Lib/test/libregrtest/refleak.py#L140-L217) the `-R` leak hunt and its rule
+- [Lib/test/libregrtest/refleak.py#L140-L218](https://github.com/python/cpython/blob/v3.15.2/Lib/test/libregrtest/refleak.py#L140-L218) the `-R` leak hunt and its rule
 - [Doc/using/configure.rst#L963-L982](https://github.com/python/cpython/blob/v3.15.2/Doc/using/configure.rst#L963-L982) `--with-trace-refs`, and [Doc/whatsnew/3.13.rst#L2604-L2607](https://github.com/python/cpython/blob/v3.15.2/Doc/whatsnew/3.13.rst#L2604-L2607) its ABI since 3.13
 - [Objects/object.c#L176-L268](https://github.com/python/cpython/blob/v3.15.2/Objects/object.c#L176-L268) the refchain hash table
-- [Objects/obmalloc.c#L3150-L3172](https://github.com/python/cpython/blob/v3.15.2/Objects/obmalloc.c#L3150-L3172) `_PyMem_DebugRawFree` and [Include/internal/pycore_pymem.h#L40-L41](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_pymem.h#L40-L41) the fill bytes
+- [Objects/obmalloc.c#L3150-L3173](https://github.com/python/cpython/blob/v3.15.2/Objects/obmalloc.c#L3150-L3173) `_PyMem_DebugRawFree` and [Include/internal/pycore_pymem.h#L40-L41](https://github.com/python/cpython/blob/v3.15.2/Include/internal/pycore_pymem.h#L40-L41) the fill bytes, and @@link cpy Objects/object.c "_PyObject_IsFreed(PyObject *op)"~-1 +7@@ `_PyObject_IsFreed`, the "freed" in the report
+- @@link cpy Objects/listobject.c "_Py_FREELIST_FREE(lists, op, PyObject_GC_Del);" +0@@ a freed list kept for reuse
 - [configure.ac#L3495-L3503](https://github.com/python/cpython/blob/v3.15.2/configure.ac#L3495-L3503) `--with-address-sanitizer`
 
 CPython v3.12.0:
-[Include/object.h#L64-L75](https://github.com/python/cpython/blob/v3.12.0/Include/object.h#L64-L75),
+[Include/object.h#L65-L76](https://github.com/python/cpython/blob/v3.12.0/Include/object.h#L65-L76),
 the `_ob_next` and `_ob_prev` fields of the `Py_TRACE_REFS` build.

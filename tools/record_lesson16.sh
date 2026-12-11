@@ -5,7 +5,7 @@
 #
 #   sh tools/record_lesson16.sh OUTDIR [REF]
 #
-# REF defaults to lesson-16. Builds REF in a temporary directory, copies
+# REF defaults to lesson-16.1. Builds REF in a temporary directory, copies
 # tools/lesson16 into it, and runs there each command the lesson shows.
 # OUTDIR gets one transcript per block ("$ command", then its stdout and
 # stderr) and trace.json, the figure. With CPYTHON set to a CPython
@@ -15,7 +15,7 @@ set -e
 [ -n "$1" ] || { echo "usage: sh $0 OUTDIR [REF]" >&2; exit 2; }
 mkdir -p "$1"
 OUT=$(cd "$1" && pwd)
-REF=${2:-lesson-16}
+REF=${2:-lesson-16.1}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/minipy-l16.XXXXXX")
