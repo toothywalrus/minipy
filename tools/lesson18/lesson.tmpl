@@ -1,0 +1,454 @@
+---
+title: "Small ints, interning and immortal objects"
+date: 2026-12-11
+description: "Objects made once and shared: CPython 3.15's ints from -5 to 1024, interned strs, and immortal objects, whose counts incref and decref leave alone. minipy gains all three, and --refs has to learn what an immortal object is."
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-18
+---
+
+Until lesson 17, every `i + 1` in minipy made an int object, and every
+evaluation of the constant `1` made another. Ints never change once they
+are made, so two equal ones could be the same object, and a program that
+counts in a loop mostly uses a few small values. CPython takes advantage
+of both: it makes the ints from -5 to 1024 once and hands out the same
+object every time, keeps one copy of the strs used as names, and since
+3.12 marks some objects as immortal, with a reference count that nothing
+changes. This lesson reads how CPython 3.15 does each of the three,
+gives minipy the same, and measures what changes.
+
+The code is [minipy at tag `lesson-18`](https://github.com/toothywalrus/minipy/tree/lesson-18).
+The objects are in `src/object.h`, `src/intobject.c` and
+`src/strobject.c`, and `import sys` brings four functions to look at
+them. Every terminal output below was recorded from a run of the command
+shown with it; the programs not shown are in the repository, under
+`tests/` and `tools/lesson18/`.
+
+## Small ints in CPython
+
+CPython keeps an array of int objects in its runtime state, laid out by
+the C compiler, from -5 to 1024, with the range set by two numbers
+(@@link cpy Include/internal/pycore_runtime_structs.h "// These would be in pycore_long.h" +2@@):
+
+```c
+@@code cpy Include/internal/pycore_runtime_structs.h "// These would be in pycore_long.h" +2@@```
+
+The array is `small_ints`, in the same file
+(@@link cpy Include/internal/pycore_runtime_structs.h "/* Small integers are preallocated in this array" "PyLongObject small_ints[_PY_NSMALLNEGINTS + _PY_NSMALLPOSINTS];"@@),
+and the test of the range is a macro
+(@@link cpy Include/internal/pycore_long.h "// _PyLong_GetZero() and _PyLong_GetOne() must always be available" +7@@):
+
+```c
+@@code cpy Include/internal/pycore_long.h "// _PyLong_GetZero() and _PyLong_GetOne() must always be available" +7@@```
+
+The bound was 257 until 3.15, so the array went from -5 to 256; the
+3.15.0a1 changelog says it grew to 1024
+(@@link cpy Misc/NEWS.d/3.15.0a1.rst "Increased the number of cached small positive integers"~-6 "Increased the number of cached small positive integers"@@),
+and the `#error` above still checks the old bound.
+
+Every function that makes an int from a C value looks at the range
+first. `PyLong_FromLong()` returns `get_small_int()` for a value in it,
+and an arithmetic result computed into a new object is passed through
+`maybe_small_long()`, which gives the new object back and returns the
+shared one when the value is small
+(@@link cpy Objects/longobject.c "get_small_int(sdigit ival)"~-1 "    return v;"~+1@@):
+
+```c
+@@code cpy Objects/longobject.c "get_small_int(sdigit ival)"~-1 "    return v;"~+1@@```
+
+No reference is added to the shared int it returns: the small ints are
+immortal, which comes below. A program sees the sharing through `is`.
+`tests/run/small-ints.py` computes each boundary twice from a variable,
+so that the compiler cannot fold the sums into constants:
+
+```python
+@@file tests/run/small-ints.py@@```
+
+```text
+@@rec small.txt 2 2@@```
+
+1024 and -5 come back as the same object, 1025 and -6 as two. The other
+lines come back below. minipy, at this lesson's tag, prints the same
+nine lines (the recorder's transcript has both runs).
+
+## Immortal objects
+
+An object's reference count protects it while someone holds it, and
+frees it when no one does. Some objects are never meant to be freed:
+`None`, `True`, the types, and now the small ints. Their counts still
+went up and down millions of times, each change a write to the object's
+memory. CPython 3.12 made such objects immortal: their count holds a
+value that `Py_INCREF()` and `Py_DECREF()` recognize and leave alone
+(@@link cpy Doc/whatsnew/3.12.rst ".. _whatsnew312-pep683:" +15@@).
+On a 64-bit machine the value is in the low 32 bits of the count
+(@@link cpy Include/refcount.h "In 64+ bit systems, any object whose 32 bit reference count is >= 2**31"~-1 +24@@):
+
+```c
+@@code cpy Include/refcount.h "In 64+ bit systems, any object whose 32 bit reference count is >= 2**31"~-1 +24@@```
+
+The count field itself shows why only 32 bits count: on 64-bit machines
+the old `ob_refcnt` is split into a 32-bit count, 16 bits of overflow
+and 16 bits of flags
+(@@link cpy Include/object.h "struct _object {" "    PyTypeObject *ob_type;  // part of stable ABI; do not change"~+1@@).
+An immortal object starts at `3 << 30`, 3221225472, half way between
+2**31 and 2**32. The test for immortality is a sign test on those 32
+bits (@@link cpy Include/refcount.h "static inline Py_ALWAYS_INLINE int _Py_IsImmortal(PyObject *op)" +10@@):
+
+```c
+@@code cpy Include/refcount.h "static inline Py_ALWAYS_INLINE int _Py_IsImmortal(PyObject *op)" +10@@```
+
+and `Py_DECREF()`, in the default release build, starts with it
+(@@link cpy Include/refcount.h "static inline Py_ALWAYS_INLINE void Py_DECREF(PyObject *op)" +12@@):
+
+```c
+@@code cpy Include/refcount.h "static inline Py_ALWAYS_INLINE void Py_DECREF(PyObject *op)" +12@@```
+
+`Py_INCREF()` tests the other threshold: it does nothing once the 32
+bits reach `_Py_IMMORTAL_INITIAL_REFCNT`
+(@@link cpy Include/refcount.h "    uint32_t cur_refcnt = op->ob_refcnt;" +6@@).
+The gap between the two is for C extensions built against 3.11 or
+earlier, whose `Py_INCREF()` and `Py_DECREF()` change the count with no
+test: an immortal object they touch drifts from its starting value, and
+stays immortal while it is above 2**31, as the comment above explains.
+The 32-bit build has no room to spare, and counts an object as immortal
+from 2**30 up; the free-threaded build marks it with `UINT32_MAX` in its
+thread-local count (@@link cpy Include/refcount.h "In 32 bit systems, an object will be treated as immortal" "#define _Py_IMMORTAL_REFCNT_LOCAL UINT32_MAX"@@).
+Everything below about CPython is the 64-bit default build.
+
+Static objects are immortal from the start, since the macro that lays
+out their header gives them that count
+(@@link cpy Include/object.h "/* Make all uses of PyObject_HEAD_INIT immortal." "#endif"@@):
+None, True and the types are all declared with it, and the small ints
+too. `sys.getrefcount()` returns the count as it is
+(@@link cpy Python/sysmodule.c "sys_getrefcount_impl(PyObject *module, PyObject *object)" +4@@),
+so for an immortal object it shows 3221225472. That was the fifth line
+of `small-ints.py`, for `0`, `None` and `True`. For an ordinary object
+it shows the references the program holds plus the one the call itself
+passes: 2 for the int a variable names, 1 for a temporary. And
+`sys._is_immortal()`, added in 3.14, asks the question directly
+(@@link cpy Doc/library/sys.rst ".. function:: _is_immortal(op)" +16@@);
+its documentation says which objects are immortal may change between
+versions.
+
+## Interning
+
+A str used as a dict key is hashed and then compared with the key it
+finds. When both are the same object, the comparison is one pointer
+test. So CPython keeps a table of interned strs, one object for each
+text, and makes sure the strs it looks up most often, the names in a
+program, come from it. `sys.intern()` puts any str in it
+(@@link cpy Doc/library/sys.rst ".. function:: intern(string)" +11@@).
+
+The compiler interns two kinds of str when it makes a code object
+(@@link cpy Objects/codeobject.c "    if (intern_strings(con->names) < 0) {" +8@@).
+The names a function uses, `co_names`, are interned and made immortal
+with `_PyUnicode_InternImmortal()`. The str constants that look like
+names are interned too, but stay mortal
+(@@link cpy Objects/codeobject.c "should_intern_string(PyObject *o)"~-1 +21@@):
+
+```c
+@@code cpy Objects/codeobject.c "should_intern_string(PyObject *o)"~-1 +21@@```
+
+Each interned str records its state, one of four
+(@@link cpy Include/cpython/unicodeobject.h "/* Interning state. */" +4@@):
+not interned, interned and mortal, interned and immortal, and immortal
+and static, for the strs laid out by the C compiler, which include every
+str of one Latin-1 character and the empty str. The table is a dict whose key and value are both the
+str. Its two references are not counted, or a mortal interned str could
+never be freed; `intern_common()` gives them back as soon as it has put
+the str in
+(@@link cpy Objects/unicodeobject.c "    /* NOT_INTERNED -> INTERNED_MORTAL */" "    return s;"~+1@@):
+
+```c
+@@code cpy Objects/unicodeobject.c "    /* NOT_INTERNED -> INTERNED_MORTAL */" "    return s;"~+1@@```
+
+When a mortal interned str's count reaches 0, `unicode_dealloc()` takes
+it out of the dict, after setting its count back to 2 for the dict to
+give back
+(@@link cpy Objects/unicodeobject.c "/* Remove the object from the intern dict."~-1 +17@@).
+`immortalize_interned()` makes one immortal, and in the debug build
+takes the references it had out of the total, since no `Py_DECREF()`
+will take them away now
+(@@link cpy Objects/unicodeobject.c "immortalize_interned(PyObject *s)"~-1 +18@@).
+`tests/run/interning.py` shows each case:
+
+```python
+@@file tests/run/interning.py@@```
+
+```text
+@@rec interning.txt 2 2@@```
+
+`"hello_world"` is interned and mortal, and both constants are the one
+object. The same text made by `+` while the program runs is another
+object, not interned, until `sys.intern()` returns the interned one in
+its place. `"two words"` has a space, so the compiler leaves it alone,
+but `sys.intern()` takes it. The constant `"y"` is the name `y`'s str,
+interned and immortal. And `"k" + "ey"`, computed from a variable, is
+neither, though the dict finds the equal key `"key"` all the same.
+
+## minipy's immortal objects
+
+minipy's count is a 64-bit `int64_t`, and no C extension built for an
+older minipy can touch it, so one threshold does for both directions.
+The value is CPython's, so that `sys.getrefcount()` shows the same
+number
+(@@link minipy src/object.h "/* An immortal object: one whose count" "#define STATIC_HEADER(t)"@@):
+
+```c
+@@code minipy src/object.h "/* An immortal object: one whose count" "#define STATIC_HEADER(t)"@@```
+
+`incref()` and `decref()` test it first
+(@@link minipy src/object.h "static inline Object *incref(Object *o)" "        object_dealloc(o);"~+1@@):
+
+```c
+@@code minipy src/object.h "static inline Object *incref(Object *o)" "        object_dealloc(o);"~+1@@```
+
+The comment between them, `object_dealloc()`'s, is the free that an
+immortal object never reaches. Every static object, `None`, `True`,
+`False`, `NotImplemented` and the types, now has an immortal header. In
+the debug build, `incref()` and `decref()` return before they reach
+`ref_total`, as `Py_INCREF()` and `Py_DECREF()` leave CPython's debug
+total alone for an immortal object. That keeps `--refs` balancing: a
+reference to an immortal object is never added, so it never needs to
+be taken away.
+
+## minipy's small ints
+
+The small ints are a static array of `IntObject`, filled with their
+values when minipy starts. `int_new()` returns one before it allocates,
+and `finish()`, which every digit loop calls on its result, swaps a
+small result for the shared int, as `maybe_small_long()` does
+(@@link minipy src/intobject.c "/* The small ints, -5 to 1024, made once" "    return &small_ints[v + NSMALLNEGINTS].base;"~+1@@
+and @@link minipy src/intobject.c "/* The digits are written: the int" "    return &z->base;"~+1@@):
+
+```c
+@@code minipy src/intobject.c "/* The small ints, -5 to 1024, made once" "    return &small_ints[v + NSMALLNEGINTS].base;"~+1@@```
+
+```c
+@@code minipy src/intobject.c "/* The digits are written: the int" "    return &z->base;"~+1@@```
+
+`int_alloc()` no longer counts the object as made: `finish()` does,
+once it knows the result is not a small int, so a small result is never
+counted, or shown to the heap trace, at all.
+
+Sharing has one rule that the old code broke: a result may only be
+changed in place while no one else can see it. `int_divmod()` used to
+flip the sign of its quotient and remainder in place, and either may now
+be a shared small int. CPython has the same hazard, and
+`_PyLong_Negate()` checks for it
+(@@link cpy Objects/longobject.c "/* If a freshly-allocated int is already shared, it must" +14@@).
+minipy's `negated()` swaps a small int for the int of the other sign
+instead
+(@@link minipy src/intobject.c "/* -o, for a result just made, which takes the reference to it" +9@@):
+
+```c
+@@code minipy src/intobject.c "/* -o, for a result just made, which takes the reference to it" +9@@```
+
+## minipy's interned strs
+
+The table is a hash set of pointers in `src/strobject.c`, not a dict,
+and like CPython's it holds no reference: a mortal interned str is freed
+by its count, and `str_dealloc()` takes it out
+(@@link minipy src/strobject.c "Object *str_intern(Object *s, bool immortal)" +19@@):
+
+```c
+@@code minipy src/strobject.c "Object *str_intern(Object *s, bool immortal)" +19@@```
+
+The evaluator interns in the same two places as CPython's compiler. A
+name's str, made once before the program runs, is interned and immortal
+(@@link minipy src/eval.c "/* Interned and immortal, as CPython interns the names in co_names" +4@@),
+and a str constant that looks like a name is interned and mortal
+(@@link minipy src/eval.c "/* A constant made of letters, digits and underscores is" +5@@):
+
+```c
+@@code minipy src/eval.c "/* A constant made of letters, digits and underscores is" +5@@```
+
+minipy has no compile step, so it interns a constant when it evaluates
+it. `str_intern_utf8()` looks the text up before it makes a str: the
+second evaluation of `"spam"` finds the first one's object and makes
+nothing.
+
+The names' strs are immortal, so they are freed by
+`str_interned_clear()`, as CPython frees its interned strs when it shuts
+down. That has to wait until after the last collection: a cycle the
+collection frees may hold a name's str, as in
+`tests/cycles/interned-cycle.py`, and the list it frees gives back its
+references to the str's header, which must still be there.
+`interning.py` prints the same in minipy and in CPython.
+
+## A run, step by step
+
+`examples/shared.py` computes 1024 twice and 1025 twice, and evaluates
+the constant `"spam"` twice:
+
+```python
+@@file examples/shared.py@@```
+
+{{< steps src="trace.json" widget="pyc-heap" alt="minipy's objects, step by step through examples/shared.py: the immortal static objects with their count of 3221225472; the small ints 1000, 24 and 1024 drawn beside them as the program comes to them, a and b both pointing at the one 1024, whose count never changes; int #1 and int #2, two heap objects for 1025, one for c and one for d, each with a count of 1; str #3 made for the first \"spam\" and interned, and t bound to the same object, whose count goes to 2; the comparisons True, False and True; and the end, where the two 1025s are freed and the str with them, while the small ints stay." >}}
+`./minipy --trace-heap examples/shared.py`: the variables, the objects
+they point at with their counts, and the type objects. The small ints a
+program comes to are drawn with the static objects; a heap object made
+in a step has a box around it.
+{{< /steps >}}
+
+The small ints 1000, 24 and 1024 keep a count of 3221225472 throughout,
+however many variables point at them. The two 1025s are heap objects
+with a count each, freed at the end. The second `"spam"` is a new
+reference to the str the first made.
+
+## What sharing saves
+
+`ex/count.py` counts to 100,000 with a running total:
+
+```python
+@@file ex/count.py@@```
+
+`--refs` reports the objects made. `minipy-17` is lesson 17's build, for
+comparison:
+
+```text
+@@rec count.txt@@```
+
+@@COUNTS@@
+
+## --refs and immortal objects
+
+Immortal objects change what `--refs` can see. The static objects'
+counts no longer move, so its last line, that they are back where they
+started, can no longer fail: a missing `incref()` of `None`, which
+lesson 14's checks would have caught, is now harmless in minipy, as it
+is in CPython. And a leak of a small int is invisible.
+`ex/leak-small.c` is lesson 14's planted leak, `tests/refbugs/leak.c`,
+as it was: it builds `[0, 1, 4]` and forgets to give back each int's
+first reference. Built against this lesson's objects:
+
+```text
+@@rec leak.txt 1 2@@```
+
+Nothing is left alive and the total is 0: the forgotten references are
+to small ints, which were never counted. The planted bug is still a bug,
+but the debug build cannot see it, so the test now builds the squares
+of 1000, 1001 and 1002:
+
+```text
+@@rec leak.txt 3 3@@```
+
+`tests/refbugs/uaf.c`, the planted use-after-free, used the int 300 and
+now uses 3000, for the same reason: a missing `incref()` of a small int
+frees nothing. CPython's tests hunt for reference leaks with the debug
+build's total too, and a leak of a reference to an immortal object does
+not show there either.
+
+## sys's functions
+
+`import sys` works as `import gc` does: the evaluator recognizes the
+calls by their shape. `sys.getrefcount()`, `sys.intern()`,
+`sys._is_immortal()` and `sys._is_interned()` take CPython's arguments,
+and the argument errors are CPython's, except the ones minipy finds
+before the program runs:
+
+```text
+@@rec errors.txt@@```
+
+## How it was tested
+
+```text
+@@rec tests.txt@@```
+
+@@TESTS@@
+
+## Where minipy differs
+
+- **No constants table.** CPython makes a constant once, when it
+  compiles, keeps it in the code object, and merges equal constants;
+  minipy makes one each time it evaluates it, unless it is a small int
+  or an interned str. `ex/consts.py` shows the difference, and CPython's
+  static strs:
+
+  ```text
+@@rec consts.txt 1 2 2@@  ```
+
+- **One threshold, and a 64-bit count.** minipy's immortal objects are
+  marked by `refcnt >= 3 << 30` for both `incref()` and `decref()`.
+- **A table of pointers, not a dict**, and no static interned strs:
+  CPython's one-character Latin-1 strs and its empty str are laid out by
+  the C compiler, immortal from the start.
+- **The free-threaded build** of CPython interns and makes immortal
+  every str constant
+  (@@link cpy Objects/codeobject.c "    // The free-threaded build interns (and immortalizes) all string constants" +0@@);
+  minipy follows the default build.
+
+## Try it yourself
+
+1. What does this print, in minipy and in CPython?
+
+   ```python
+@@file ex/ex1.py 3@@   ```
+
+   {{< answer >}}
+   `n * 2` and `n + n` are both 1024, the last small int, so they are
+   one object; `n * 3` is 1536, and the two computations make two
+   objects. The count of the shared 1024 is the immortal one; the
+   temporary 1536 has the one reference the call passes:
+
+   ```text
+@@rec ex1.txt 3@@   ```
+   {{< /answer >}}
+
+2. `ex/leak-small.c` leaks a reference to each of 0, 1 and 4, and the
+   debug build reports nothing. Change one number in it so that the
+   report shows the leak.
+
+   {{< answer >}}
+   Make the values large enough not to be small ints: any square of
+   1025 or more. `tests/refbugs/leak.c` squares 1000 + i, and the report
+   then lists the three ints left alive, each with the count of 1 the
+   missing `decref()` should have given back:
+
+   ```text
+@@rec leak.txt 3 3 3@@   ```
+   {{< /answer >}}
+
+3. What does this print in minipy, and in CPython?
+
+   ```python
+@@file ex/ex3.py 3@@   ```
+
+   {{< answer >}}
+   In minipy, `"p" + "y"` is computed when the line runs, and a str made
+   that way is not interned, so `a is b` is False; `"py!"` has a
+   character a name cannot, so it is not interned either, and each
+   evaluation makes a str. CPython's compiler folds `"p" + "y"` into the
+   constant `"py"` and merges equal constants, so both are True there:
+
+   ```text
+@@rec ex3.txt 3@@   ```
+   {{< /answer >}}
+
+## Sources
+
+minipy, tag [`lesson-18`](https://github.com/toothywalrus/minipy/tree/lesson-18):
+`src/object.h` (immortal objects, `incref()` and `decref()`),
+`src/intobject.c` (the small ints, `finish()`, `negated()`),
+`src/strobject.c` (the interned strs), `src/eval.c` (constants, names,
+`sys`'s functions), `src/htrace.c` (the figure), `examples/shared.py`,
+`tests/run/small-ints.py`, `tests/run/interning.py`,
+`tests/cycles/interned-cycle.py`, `tests/refbugs/leak.c`. Built with
+`cc` (Apple clang 21.0.0) on macOS; the outputs above were recorded with
+that build and Python 3.15.2 (`python3`). The scripts are in
+[`tools/lesson18/`](https://github.com/toothywalrus/minipy/tree/main/tools/lesson18),
+and `tools/record_lesson18.sh` records every output on this page.
+
+CPython v3.15.2:
+
+- @@link cpy Include/internal/pycore_runtime_structs.h "// These would be in pycore_long.h" +2@@ and @@link cpy Include/internal/pycore_runtime_structs.h "/* Small integers are preallocated in this array" "PyLongObject small_ints[_PY_NSMALLNEGINTS + _PY_NSMALLPOSINTS];"@@ the small ints' range and array; @@link cpy Include/internal/pycore_long.h "// _PyLong_GetZero() and _PyLong_GetOne() must always be available" +7@@ the range test
+- @@link cpy Misc/NEWS.d/3.15.0a1.rst "Increased the number of cached small positive integers"~-6 "Increased the number of cached small positive integers"@@ the range grows from 256 to 1024
+- @@link cpy Objects/longobject.c "get_small_int(sdigit ival)"~-1 "    return v;"~+1@@ `get_small_int()` and `maybe_small_long()`; @@link cpy Objects/longobject.c "/* If a freshly-allocated int is already shared, it must" +14@@ `_PyLong_Negate()`
+- @@link cpy Doc/whatsnew/3.12.rst ".. _whatsnew312-pep683:" +15@@ immortal objects in 3.12
+- @@link cpy Include/refcount.h "In 64+ bit systems, any object whose 32 bit reference count is >= 2**31"~-1 +24@@ the immortal count on 64-bit builds; @@link cpy Include/refcount.h "In 32 bit systems, an object will be treated as immortal" "#define _Py_IMMORTAL_REFCNT_LOCAL UINT32_MAX"@@ 32-bit and free-threaded builds
+- @@link cpy Include/refcount.h "static inline Py_ALWAYS_INLINE int _Py_IsImmortal(PyObject *op)" +10@@ `_Py_IsImmortal()`; @@link cpy Include/refcount.h "    uint32_t cur_refcnt = op->ob_refcnt;" +6@@ the test in `Py_INCREF()`; @@link cpy Include/refcount.h "static inline Py_ALWAYS_INLINE void Py_DECREF(PyObject *op)" +12@@ `Py_DECREF()`
+- @@link cpy Include/object.h "/* Make all uses of PyObject_HEAD_INIT immortal." "#endif"@@ static objects are immortal; @@link cpy Include/object.h "struct _object {" "    PyTypeObject *ob_type;  // part of stable ABI; do not change"~+1@@ the 64-bit header
+- @@link cpy Python/sysmodule.c "sys_getrefcount_impl(PyObject *module, PyObject *object)" +4@@ `sys.getrefcount()`; @@link cpy Doc/library/sys.rst ".. function:: _is_immortal(op)" +16@@ `sys._is_immortal()`; @@link cpy Doc/library/sys.rst ".. function:: intern(string)" +11@@ `sys.intern()`
+- @@link cpy Objects/codeobject.c "should_intern_string(PyObject *o)"~-1 +21@@ which constants are interned; @@link cpy Objects/codeobject.c "    if (intern_strings(con->names) < 0) {" +8@@ names and constants interned when a code object is made
+- @@link cpy Include/cpython/unicodeobject.h "/* Interning state. */" +4@@ the interning states; @@link cpy Objects/unicodeobject.c "    /* NOT_INTERNED -> INTERNED_MORTAL */" "    return s;"~+1@@ `intern_common()`; @@link cpy Objects/unicodeobject.c "immortalize_interned(PyObject *s)"~-1 +18@@ `immortalize_interned()`; @@link cpy Objects/unicodeobject.c "/* Remove the object from the intern dict."~-1 +17@@ a mortal interned str leaving the table
