@@ -68,9 +68,8 @@ so that the compiler cannot fold the sums into constants:
 ```text
 @@rec small.txt 2 2@@```
 
-1024 and -5 come back as the same object, 1025 and -6 as two. The other
-lines come back below. minipy, at this lesson's tag, prints the same
-nine lines (the recorder's transcript has both runs).
+1024 and -5 come back as one object, 1025 and -6 as two. minipy prints
+the same nine lines (the recorder's transcript has both runs).
 
 ## Immortal objects
 
@@ -109,9 +108,7 @@ bits reach `_Py_IMMORTAL_INITIAL_REFCNT`
 (@@link cpy Include/refcount.h "    uint32_t cur_refcnt = op->ob_refcnt;" +6@@).
 The gap between the two is for C extensions built against 3.11 or
 earlier, whose `Py_INCREF()` and `Py_DECREF()` change the count with no
-test: an immortal object they touch drifts from its starting value, and
-stays immortal while it is above 2**31, as the comment above explains.
-The 32-bit build has no room to spare, and counts an object as immortal
+test, as the comment above explains. The 32-bit build has no room to spare, and counts an object as immortal
 from 2**30 up; the free-threaded build marks it with `UINT32_MAX` in its
 thread-local count (@@link cpy Include/refcount.h "In 32 bit systems, an object will be treated as immortal" "#define _Py_IMMORTAL_REFCNT_LOCAL UINT32_MAX"@@).
 Everything below about CPython is the 64-bit default build.
@@ -134,8 +131,7 @@ versions.
 ## Interning
 
 A str used as a dict key is hashed and then compared with the key it
-finds. When both are the same object, the comparison is one pointer
-test. So CPython keeps a table of interned strs, one object for each
+finds. When both are one object, the comparison is a pointer test. So CPython keeps a table of interned strs, one object for each
 text, and makes sure the strs it looks up most often, the names in a
 program, come from it. `sys.intern()` puts any str in it
 (@@link cpy Doc/library/sys.rst ".. function:: intern(string)" +11@@).
@@ -184,7 +180,7 @@ object. The same text made by `+` while the program runs is another
 object, not interned, until `sys.intern()` returns the interned one in
 its place. `"two words"` has a space, so the compiler leaves it alone,
 but `sys.intern()` takes it. The constant `"y"` is the name `y`'s str,
-interned and immortal. And `"k" + "ey"`, computed from a variable, is
+interned and immortal. And `k + "ey"`, computed from a variable, is
 neither, though the dict finds the equal key `"key"` all the same.
 
 ## minipy's immortal objects
@@ -204,10 +200,8 @@ number
 ```c
 @@code minipy src/object.h "static inline Object *incref(Object *o)" "        object_dealloc(o);"~+1@@```
 
-The comment between them, `object_dealloc()`'s, is the free that an
-immortal object never reaches. Every static object, `None`, `True`,
-`False`, `NotImplemented` and the types, now has an immortal header. In
-the debug build, `incref()` and `decref()` return before they reach
+Every static object, `None`, `True`, `False`, `NotImplemented` and the
+types, now has an immortal header. In the debug build, `incref()` and `decref()` return before they reach
 `ref_total`, as `Py_INCREF()` and `Py_DECREF()` leave CPython's debug
 total alone for an immortal object. That keeps `--refs` balancing: a
 reference to an immortal object is never added, so it never needs to
@@ -228,9 +222,8 @@ and @@link minipy src/intobject.c "/* The digits are written: the int" "    retu
 ```c
 @@code minipy src/intobject.c "/* The digits are written: the int" "    return &z->base;"~+1@@```
 
-`int_alloc()` no longer counts the object as made: `finish()` does,
-once it knows the result is not a small int, so a small result is never
-counted, or shown to the heap trace, at all.
+`int_alloc()` no longer counts the object as made; `finish()` does, so
+a small result is never counted or drawn by the heap trace.
 
 Sharing has one rule that the old code broke: a result may only be
 changed in place while no one else can see it. `int_divmod()` used to
@@ -269,12 +262,10 @@ it. `str_intern_utf8()` looks the text up before it makes a str: the
 second evaluation of `"spam"` finds the first one's object and makes
 nothing.
 
-The names' strs are immortal, so they are freed by
-`str_interned_clear()`, as CPython frees its interned strs when it shuts
-down. That has to wait until after the last collection: a cycle the
-collection frees may hold a name's str, as in
-`tests/cycles/interned-cycle.py`, and the list it frees gives back its
-references to the str's header, which must still be there.
+The names' strs are immortal, so `str_interned_clear()` frees them when
+minipy shuts down, as CPython does, after the last collection: a cycle
+it frees may hold a name's str (`tests/cycles/interned-cycle.py`), and
+must find the str still there.
 `interning.py` prints the same in minipy and in CPython.
 
 ## A run, step by step
@@ -292,10 +283,8 @@ program comes to are drawn with the static objects; a heap object made
 in a step has a box around it.
 {{< /steps >}}
 
-The small ints 1000, 24 and 1024 keep a count of 3221225472 throughout,
-however many variables point at them. The two 1025s are heap objects
-with a count each, freed at the end. The second `"spam"` is a new
-reference to the str the first made.
+The count of 1024 stays 3221225472 however many variables point at it;
+the second `"spam"` is a new reference to the first one's str.
 
 ## What sharing saves
 
@@ -310,7 +299,17 @@ comparison:
 ```text
 @@rec count.txt@@```
 
-@@COUNTS@@
+Lesson 17's build made 700,003 objects, seven for each turn of the
+loop: the constants `100000`, `7` and `1`, which the evaluator makes each
+time it comes to them; the quotient and the remainder that `%` computes,
+of which it keeps the remainder; and the two sums. The last test of
+`i < 100000` and the two zeros at the top make the other three. This
+lesson's build shares the small ints: `7`, `1`, the zeros and every
+remainder, 0 to 6, are never made; the quotient is shared until `i`
+reaches 7,175, the new `i` until it reaches 1,025, and the total until
+it passes 1,024, a few hundred turns in. 391,460 objects are left, 44%
+fewer, for the same work. The times are this machine's, and vary between
+runs; the counts do not.
 
 ## --refs and immortal objects
 
@@ -343,10 +342,8 @@ not show there either.
 ## sys's functions
 
 `import sys` works as `import gc` does: the evaluator recognizes the
-calls by their shape. `sys.getrefcount()`, `sys.intern()`,
-`sys._is_immortal()` and `sys._is_interned()` take CPython's arguments,
-and the argument errors are CPython's, except the ones minipy finds
-before the program runs:
+calls by their shape. The four functions take CPython's arguments and
+raise its errors, except those minipy finds before the program runs:
 
 ```text
 @@rec errors.txt@@```
@@ -356,7 +353,14 @@ before the program runs:
 ```text
 @@rec tests.txt@@```
 
-@@TESTS@@
+`make test` runs 345 tests, ten more than at lesson 17: the four new
+programs in `tests/run`, each run once for its output and once under
+`--refs`, the new cycle program and the new trace. The sweep, every
+program through every trace mode under AddressSanitizer, found a bug the tests had missed: the last
+step `x_add()` hands to `--trace-int` showed the digits of the int it had
+built, which `finish()` had freed by then when the sum was a small int.
+The sum itself was right; only the trace read freed memory. It now shows
+the digits of the int `finish()` returns.
 
 ## Where minipy differs
 
@@ -369,8 +373,6 @@ before the program runs:
   ```text
 @@rec consts.txt 1 2 2@@  ```
 
-- **One threshold, and a 64-bit count.** minipy's immortal objects are
-  marked by `refcnt >= 3 << 30` for both `incref()` and `decref()`.
 - **A table of pointers, not a dict**, and no static interned strs:
   CPython's one-character Latin-1 strs and its empty str are laid out by
   the C compiler, immortal from the start.
