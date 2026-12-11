@@ -68,10 +68,10 @@ What makes the count grow is containers that stay: the ones a program
 keeps, and the ones in cycles, which only the collector frees.
 
 The thresholds are in the interpreter's initial state
-(@@link cpy Include/internal/pycore_interp_structs.h "#define GC_GENERATION_INIT"~-1 +16@@):
+(@@link cpy Include/internal/pycore_interp_structs.h "#define GC_GENERATION_INIT"~-1 +15@@):
 
 ```c
-@@code cpy Include/internal/pycore_interp_structs.h "#define GC_GENERATION_INIT"~-1 +16@@```
+@@code cpy Include/internal/pycore_interp_structs.h "#define GC_GENERATION_INIT"~-1 +15@@```
 
 The first branch is the default build's, the second the free-threaded
 build's, which comes back at the end of the lesson.
@@ -112,9 +112,10 @@ collection of generation 0, a reference from generation 2 looks like
 one from a C variable.
 
 `gc.callbacks` shows the pattern. CPython calls each function in that
-list at the start and the end of every collection, with the generation
-in a dict; `cpy/which.py` records them while a loop makes 100,000 lists
-and keeps them all:
+list at the start and the end of each collection while the program
+runs (not the one at shutdown), with the generation in a dict;
+`cpy/which.py` records them while a loop makes 100,000 lists and keeps
+them all:
 
 ```python
 @@file cpy/which.py@@```
@@ -263,11 +264,13 @@ CPython's `collections`, `candidates` and `collected`:
 ```text
 @@rec churn.txt@@```
 
-Both find the same 199,998 garbage containers in the end, 99,999 rings
-of two lists; the last ring is still named by `a` and `b` when the loop
-ends, and is freed by the collection at the end of the program, which
-`--gc-stats` leaves out. With generations, 149 collections examined
-272,226 + 116,358 + 102,029 = 490,613 containers. Without, 150 full
+Without generations, the collections find 199,998 garbage containers,
+99,999 rings of two lists; the last ring is still named by `a` and `b`
+when the loop ends, and is freed by the collection at the end of the
+program, which `--gc-stats` leaves out. With generations, they find
+179,780 + 16,318 + 2,024 = 198,122 while the program runs, and their
+149 collections examined 272,226 + 116,358 + 102,029 = 490,613
+containers. Without, 150 full
 collections examined 12,750,598, twenty-six times as many, since each
 one walked the 100,000 kept lists again. On this machine the run took
 0.10 s against 0.29 s; the times are from one run each, and the counts
@@ -277,7 +280,7 @@ The cost is visible too. With generations, 16,318 of the unreachable
 containers were found by collections of generation 1, and 2,024 by the
 one collection of generation 2: those include rings that were still
 named when a collection of generation 0 ran, moved up, and then had to
-wait.
+wait. The other 1,876 were left for the collection at the end.
 
 CPython, running the same two programs through `cpy/stats.py`, which
 prints the difference in `gc.get_stats()` before and after:
@@ -449,7 +452,7 @@ CPython v3.15.2:
 
 - @@link cpy Python/gc.c "_PyObject_GC_Link(PyObject *op)"~-1 +20@@ `_PyObject_GC_Link`: the count, and scheduling a collection; @@link cpy Python/gc.c "if (gcstate->generations[0].count > 0) {" +2@@ the count in `PyObject_GC_Del`
 - @@link cpy Python/ceval_gil.c "/* GC scheduled to run */" +7@@ `_Py_HandlePending` runs it; @@link cpy Python/bytecodes.c "        macro(JUMP_BACKWARD) =" +4@@ and @@link cpy Python/bytecodes.c "        macro(RESUME) =" +4@@ where the eval breaker is checked
-- @@link cpy Include/internal/pycore_interp_structs.h "#define GC_GENERATION_INIT"~-1 +16@@ the thresholds, and @@link cpy Include/internal/pycore_interp_structs.h "struct gc_generation {" +5@@ `struct gc_generation`
+- @@link cpy Include/internal/pycore_interp_structs.h "#define GC_GENERATION_INIT"~-1 +15@@ the thresholds, and @@link cpy Include/internal/pycore_interp_structs.h "struct gc_generation {" +5@@ `struct gc_generation`
 - @@link cpy Python/gc.c "gc_select_generation(GCState *gcstate)"~-1 "    return -1;"~+1@@ `gc_select_generation`, with the rule for full collections
 - @@link cpy Python/gc.c "/* update collection and allocation counters */" "        gc_list_merge(young, old);"~+1@@ `gc_collect_main`: counts, merging, promotion
 - @@link cpy Objects/listobject.c "PyListObject *op = _Py_FREELIST_POP(PyListObject, lists);" +6@@ the list free list, and @@link cpy Include/internal/pycore_freelist_state.h "#  define Py_lists_MAXFREELIST 80" +0@@ its size

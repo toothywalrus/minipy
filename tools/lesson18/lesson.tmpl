@@ -180,8 +180,10 @@ object. The same text made by `+` while the program runs is another
 object, not interned, until `sys.intern()` returns the interned one in
 its place. `"two words"` has a space, so the compiler leaves it alone,
 but `sys.intern()` takes it. The constant `"y"` is the name `y`'s str,
-interned and immortal. And `k + "ey"`, computed from a variable, is
-neither, though the dict finds the equal key `"key"` all the same.
+interned and immortal (in CPython also a static str, immortal
+anyway). And `k + "ey"`, computed from a
+variable, is neither, though the dict finds the equal key `"key"` all
+the same.
 
 ## minipy's immortal objects
 
@@ -294,8 +296,7 @@ the second `"spam"` is a new reference to the first one's str.
 ```python
 @@file ex/count.py@@```
 
-`--refs` reports the objects made. `minipy-17` is lesson 17's build, for
-comparison:
+`--refs` reports the objects made; `minipy-17` is lesson 17's build:
 
 ```text
 @@rec count.txt@@```
@@ -399,12 +400,12 @@ the digits of the int `finish()` returns.
    {{< /answer >}}
 
 2. `ex/leak-small.c` leaks a reference to each of 0, 1 and 4, and the
-   debug build reports nothing. Change one number in it so that the
+   debug build reports nothing. Change the values it builds so that the
    report shows the leak.
 
    {{< answer >}}
-   Make the values large enough not to be small ints: any square of
-   1025 or more. `tests/refbugs/leak.c` squares 1000 + i, and the report
+   Make them larger than 1024, so that they are not small ints.
+   `tests/refbugs/leak.c` squares 1000 + i, and the report
    then lists the three ints left alive, each with the count of 1 the
    missing `decref()` should have given back:
 

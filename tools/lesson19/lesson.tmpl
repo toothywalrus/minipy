@@ -35,27 +35,26 @@ stands behind each is fixed when CPython is built, in three cases
 The free-threaded build uses mimalloc for all three. The default build
 uses pymalloc for objects and `PyMem_Malloc()`, and `malloc()` for raw
 memory, when it is built with pymalloc, which `configure` does unless
-told not to
+told not to, except for Emscripten and WASI
 (@@link cpy configure.ac "AC_MSG_CHECKING([for --with-pymalloc])" "AC_MSG_RESULT([$with_pymalloc])"@@).
-mimalloc is compiled into the default build too, whenever `configure`
-finds `stdatomic.h`
+mimalloc is compiled into the default build too, unless told not to,
+whenever `configure` finds `stdatomic.h`
 (@@link cpy configure.ac "# --with-mimalloc" "AC_SUBST([INSTALL_MIMALLOC], [$with_mimalloc])"@@),
 but only as a choice: `PYTHONMALLOC=mimalloc` selects it at startup,
 and `PYTHONMALLOC=malloc` sends every request to the C library instead
 (@@link cpy Doc/using/cmdline.rst ".. envvar:: PYTHONMALLOC" "      Added the ``\"default\"`` allocator."@@).
-The C API documentation has a table of the defaults
-(@@link cpy Doc/c-api/memory.rst ".. _default-memory-allocators:" "Free-threaded debug build"@@).
 
-The `python3` these lessons use is the default build. `sysconfig` says
-what it was built with, pymalloc and mimalloc but not free-threaded, and
-`sys._debugmallocstats()` prints pymalloc's state:
+The `python3` of these lessons is the default build, with pymalloc and
+mimalloc, as `sysconfig` says, and `sys._debugmallocstats()` prints
+pymalloc's state:
 
 ```text
 @@rec cpython.txt@@```
 
-The statistics' first line says pymalloc serves requests of up to 512 bytes, in 32
-size classes. The rest come back below. Under `PYTHONMALLOC=mimalloc`
-the same function prints mimalloc's statistics, and under
+The first line says pymalloc serves requests of up to 512 bytes, in 32
+size classes. Classes 2 and 3's blocks in use, and mimalloc's figures,
+vary a little between runs; the numbers used here do not. Under
+`PYTHONMALLOC=mimalloc` the same function prints mimalloc's statistics, and under
 `PYTHONMALLOC=malloc` no allocator statistics at all:
 
 ```text
