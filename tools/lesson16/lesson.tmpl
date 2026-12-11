@@ -26,8 +26,9 @@ after CPython's `Python/gc.c`, step through a collection, and check
 The code is [minipy at tag `lesson-16`](https://github.com/toothywalrus/minipy/tree/lesson-16).
 The collector is `src/gc.c` and `src/gc.h`; `--trace-collect` draws its
 steps. Every terminal output below was recorded from a run of the
-command shown with it, and every program the commands run is shown in
-full.
+command shown with it. The programs and scripts those commands run are
+shown here when the point is in them; the rest are in the repository at
+the tag, under `tests/` and `tools/lesson16/`.
 
 ## The idea
 
@@ -76,8 +77,10 @@ to hold `gc_refs`, shifted left by two bits, with two flags in the
 lowest two bits, which the alignment of the pointers leaves free
 (@@link cpy Include/internal/pycore_gc.h "/* Bit flags for _gc_prev */" "#define _PyGC_PREV_MASK "@@).
 The list has no back links while that is going on, and
-`move_unreachable()` puts them back as it goes. `sys.getsizeof()` counts the head,
-so its size can be read from Python, and minipy's from a small C
+`move_unreachable()` puts them back as it goes. `sys.getsizeof()` adds
+the collector's overhead to an object's own size
+(@@link cpy Doc/library/sys.rst "calls the object's ``__sizeof__`` method" +2@@),
+so the head's size can be read from Python, and minipy's from a small C
 program, `tools/lesson16/gcsize.c`:
 
 ```text
@@ -212,9 +215,9 @@ the tracked list. Lists #5 and #6 go to the unreachable list, and no
 reachable container ever refers to them. The scan then comes to list #2
 a second time, at its new place at the end, and stops.
 
-The moving back is not an accident of this example. It happens whenever
-a container is made before the container that keeps it alive, which is
-common: `[[1]]` makes the inner list first. CPython's comment in
+The moving back is not an accident of this example. It happens the first
+time a collection meets a container made before the container that
+keeps it alive, which is common: `[[1]]` makes the inner list first. CPython's comment in
 @@link cpy Python/gc.c "Suppose we create objects A, B, C"~-2 "worth complicating the code"~+1@@
 works through the case of three objects, A, B and C, made in that order,
 where C refers to B and B to A, and only C is reachable from outside.
@@ -261,7 +264,7 @@ Clearing the empty list drops nothing, and the tuple has no `clear`, so
 both survive their turn and go back. Clearing list #3, the one that
 holds itself and the tuple, then frees everything, including the two
 that had gone back. CPython's
-@@link cpy Python/gc.c "delete_garbage(PyThreadState *tstate" "/* object is still alive, move it, it may die later */"~+5@@
+@@link cpy Python/gc.c "delete_garbage(PyThreadState *tstate"~-1 "/* object is still alive, move it, it may die later */"~+5@@
 has the same loop and the same move back, with the reference held
 around `tp_clear` and its `DEBUG_SAVEALL` branch from lesson 15, which
 keeps each object in `gc.garbage` instead of clearing it.
@@ -275,9 +278,13 @@ lists the steps). minipy's objects run no code as they die.
 ## gc.collect() and the end of a program
 
 minipy gets the smallest `gc` module that will do. The parser accepts
-`import gc`, with the tree CPython 3.15 gives it (`tests/parse/import.py`,
-including 3.15's new `is_lazy` field), and `gc.collect()` is the one
-thing a program can do with the name. There are no module objects
+`import gc`, with the tree CPython 3.15 gives it, including 3.15's new
+`is_lazy` field, and refuses the forms it does not handle yet:
+
+```text
+@@rec ast.txt@@```
+
+`gc.collect()` is the one thing a program can do with the name. There are no module objects
 yet, so the evaluator recognizes the call by its shape, as it does a
 list's `append()`, and anything else is an error:
 
@@ -327,12 +334,14 @@ lists both lists.
 ```text
 @@rec tests.txt@@```
 
-The tests went from 304 to 320: the new cycle programs, the
-`--trace-collect` output for `examples/collect.py`, three programs that
-must fail, and three parser inputs for `import`. Every cycle program's
+The tests went from 304 to 320: six new cycle programs, the
+`--trace-collect` output for `examples/collect.py`, three parser inputs
+for `import`, and three programs that must fail, each counted twice,
+since `tests/run.sh` checks every program in `tests/run` once for its
+output and once for its `--refs` report. Every cycle program's
 `--refs` report must now say that no object is left. `make compare-run` runs 116 programs, 104 with the same output as
-CPython and 12 that differ on purpose (the three new ones because
-minipy has no modules). `make check` runs everything again under
+CPython and 12 that differ on purpose (two of the new ones because
+minipy has no modules, the third for CPython's hint). `make check` runs everything again under
 AddressSanitizer and with the debug build, whose total of references
 must come back to 0 for every program in `tests/run`, collection
 included. `make sweep` runs each program through every trace mode,
@@ -368,8 +377,8 @@ the parser changed; it reported no difference.
 
    {{< answer >}}
    The list `x` and the tuple `y` form a ring, and `z` holds `x`. The
-   first `gc.collect()` finds the ring reachable through `z`, the dict
-   of variables and then `z`, and returns 0. Deleting `z` frees `z` by
+   first `gc.collect()` finds the ring reachable: the variables' dict
+   refers to `z`, and `z` to `x`. It returns 0. Deleting `z` frees `z` by
    its count, and leaves the ring with nothing from outside, so the
    second finds two containers. CPython agrees:
 
@@ -429,6 +438,6 @@ CPython v3.15.2:
 - @@link cpy Python/gc.c "Suppose we create objects A, B, C"~-2 "worth complicating the code"~+1@@ why the unreachable objects are the ones moved
 - @@link cpy Python/gc.c "untrack_tuples(PyGC_Head *head)"~-1 "_PyTuple_MaybeUntrack(op);"~+4@@ `untrack_tuples`
 - @@link cpy Python/gc.c "delete_garbage(PyThreadState *tstate"~-1 "/* object is still alive, move it, it may die later */"~+5@@ `delete_garbage`
-- @@link cpy Objects/tupleobject.c "maybe_tracked(PyObject *ob)"~-1 +4@@ `maybe_tracked`, and @@link cpy Objects/listobject.c "list_traverse(PyObject *self, visitproc visit, void *arg)"~-1 +8@@ `list_traverse`
+- @@link cpy Objects/tupleobject.c "maybe_tracked(PyObject *ob)"~-1 +4@@ `maybe_tracked`, and @@link cpy Objects/listobject.c "list_traverse(PyObject *self, visitproc visit, void *arg)"~-1 +9@@ `list_traverse`
 - @@link cpy Python/pylifecycle.c "    // Collect garbage" +1@@ the collection at shutdown
 - [InternalDocs/garbage_collector.md](https://github.com/python/cpython/blob/v3.15.2/InternalDocs/garbage_collector.md), the sections "Identifying reference cycles" and "Destroying unreachable objects"

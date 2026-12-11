@@ -54,6 +54,7 @@ F=$OUT/errors.txt
 for p in err-import err-gc-name err-gc-before; do
     run ./minipy tests/run/$p.py
 done
+F=$OUT/ast.txt; run "python3 tests/compare-ast.py ./minipy | grep -A1 import"
 F=$OUT/tracked.txt; run python3 cpy/tracked.py
 F=$OUT/size.txt
 run python3 cpy/size.py

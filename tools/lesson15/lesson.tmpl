@@ -205,8 +205,8 @@ A closer look at the first program, with two functions from the `gc` and
 @@rec selfref.txt@@```
 
 `sys.getrefcount()` says 3: the variable `a`, the list's own reference
-to itself, and the argument of the call, which the documentation warns
-is always counted. `gc.get_referrers()` lists the objects that refer to
+to itself, and the argument of the call, which the documentation says
+the count generally includes. `gc.get_referrers()` lists the objects that refer to
 the list: a dict, which is the module's variables (CPython keeps them
 in a dict, as minipy does), and a list, the list itself. After `del a`,
 `gc.collect()` finds one object, and since `DEBUG_SAVEALL` tells the
