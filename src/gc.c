@@ -146,7 +146,8 @@ static int visit_reachable(Object *o, void *arg)
     return 0;
 }
 
-/* One pass over young, in order. A container with gc_refs > 0 is
+/* One pass over young (CPython's name for the generation it collects;
+   here, every tracked container), in order. A container with gc_refs > 0 is
    reachable: its references are visited, which may move containers back
    from unreachable to the end of young, ahead of the scan. One with
    gc_refs 0 may be reachable only from a container further on, so it is
@@ -179,8 +180,9 @@ static void move_unreachable(GCHead *young, GCHead *unreachable)
    is not freed in the middle of its own clear. Dropping the references
    frees what the ring held, and the ring's containers as their counts
    reach 0; each dealloc takes its container off the list. One still
-   there afterwards, a tuple, which has no clear, goes back to the tracked
-   list: it is freed when the container that holds it is cleared. */
+   there after its turn, a tuple, which has no clear, or a container
+   whose clear freed nothing, goes back to the tracked list: clearing a
+   container after it in the ring may yet free it. */
 static void delete_garbage(GCHead *collectable, GCHead *old)
 {
     while (collectable->next != collectable) {
