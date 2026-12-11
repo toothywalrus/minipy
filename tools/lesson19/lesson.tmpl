@@ -1,0 +1,407 @@
+---
+title: "A small-object allocator"
+date: 2026-12-11
+description: "Where an object's memory comes from: CPython 3.15's pymalloc, with its size classes, pools, arenas and radix tree, and mimalloc, the free-threaded build's allocator. minipy gains a pool allocator of its own, and a way to keep AddressSanitizer useful with it."
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-19
+---
+
+Until lesson 18, every object minipy made was a call to `malloc()`, and
+every object it freed a call to `free()`. Most of those objects are
+small and short-lived: the float a sum makes and the next statement
+drops, the int of a loop counter, a two-item list. CPython does not hand
+such requests to the C library. It has its own allocator for blocks of
+up to 512 bytes, pymalloc, which takes memory from the system a megabyte
+at a time and cuts it into blocks of a few fixed sizes. This lesson
+reads how pymalloc does that in CPython 3.15, where mimalloc fits in,
+gives minipy an allocator built the same way, and measures what changes.
+
+The code is [minipy at tag `lesson-19`](https://github.com/toothywalrus/minipy/tree/lesson-19),
+mostly in `src/obmalloc.c`. Every terminal output below was recorded
+from a run of the command shown with it; the programs not shown are in
+the repository, under `tests/` and `tools/lesson19/`.
+
+## Which allocator CPython uses
+
+CPython has three families of allocation functions, its domains:
+`PyMem_RawMalloc()` for memory that may be taken with no thread attached
+to the interpreter, `PyMem_Malloc()` for other buffers, and
+`PyObject_Malloc()` for objects
+(@@link cpy Doc/c-api/memory.rst "The three allocation domains are:" "  See :ref:`Memory Interface <memoryinterface>`."~+5@@). Which allocator
+stands behind each is fixed when CPython is built
+(@@link cpy Include/internal/pycore_pymem_init.h "#ifdef Py_GIL_DISABLED" "#endif  // WITH_PYMALLOC"@@):
+
+```c
+@@code cpy Include/internal/pycore_pymem_init.h "#ifdef Py_GIL_DISABLED" "#endif  // WITH_PYMALLOC"@@```
+
+The free-threaded build uses mimalloc for all three. The default build
+uses pymalloc for objects and `PyMem_Malloc()`, and `malloc()` for raw
+memory, when it is built with pymalloc, which `configure` does unless
+told not to
+(@@link cpy configure.ac "AC_MSG_CHECKING([for --with-pymalloc])" "AC_MSG_RESULT([$with_pymalloc])"@@).
+mimalloc is compiled into the default build too, whenever the C library
+has `stdatomic.h`
+(@@link cpy configure.ac "# --with-mimalloc" "AC_SUBST([INSTALL_MIMALLOC], [$with_mimalloc])"@@),
+but only as a choice: `PYTHONMALLOC=mimalloc` selects it at startup,
+and `PYTHONMALLOC=malloc` sends every request to the C library instead
+(@@link cpy Doc/using/cmdline.rst ".. envvar:: PYTHONMALLOC" "      Added the ``\"default\"`` allocator."@@).
+The table of defaults in the C API documentation says the same
+(@@link cpy Doc/c-api/memory.rst ".. _default-memory-allocators:" "Free-threaded debug build"@@).
+
+The `python3` these lessons use is the default build. `sysconfig` says
+what it was built with, and `sys._debugmallocstats()` prints pymalloc's
+state:
+
+```text
+@@rec cpython.txt@@```
+
+The first line says pymalloc serves requests of up to 512 bytes, in 32
+size classes. The rest come back below. Under `PYTHONMALLOC=mimalloc`
+the same function prints mimalloc's statistics, and under
+`PYTHONMALLOC=malloc` no allocator statistics at all:
+
+```text
+@@rec mimalloc.txt@@```
+
+The rest of this lesson is about pymalloc.
+
+## Size classes
+
+A request is rounded up to a multiple of `ALIGNMENT`, 16 bytes on a
+64-bit machine, and every block returned is aligned to it
+(@@link cpy Include/internal/pycore_obmalloc.h "#define ALIGNMENT              16" "#define INDEX2SIZE(I)"@@):
+
+```c
+@@code cpy Include/internal/pycore_obmalloc.h "#define ALIGNMENT              16"~-1 "#define INDEX2SIZE(I)"@@```
+
+Size class `I` holds blocks of `(I + 1) * 16` bytes: 16, 32, 48 and so
+on up to `SMALL_REQUEST_THRESHOLD`, 512, which makes the 32 classes of
+the recording
+(@@link cpy Include/internal/pycore_obmalloc.h "#define SMALL_REQUEST_THRESHOLD 512" +1@@).
+A float, 24 bytes, takes a 32-byte block; the 8 bytes left over are what
+`_debugmallocstats()` calls quantization. The long overview comment in
+the same header still describes classes 8 bytes apart and 4 KiB pools,
+from the first version; a note added above it says so
+(@@link cpy Include/internal/pycore_obmalloc.h "/* NOTE: the following overviews were in the initial checkin, in 1998. In" +5@@).
+
+## Pools and arenas
+
+Blocks of one size class come from a pool. On a 64-bit machine a pool
+is 16 KiB and an arena, the unit pymalloc asks the system for, 1 MiB,
+64 pools
+(@@link cpy Include/internal/pycore_obmalloc.h "#ifdef USE_LARGE_ARENAS" "#define POOL_SIZE_MASK"@@):
+
+```c
+@@code cpy Include/internal/pycore_obmalloc.h "#ifdef USE_LARGE_ARENAS" "#define ARENA_SIZE_MASK"@@```
+
+The 32-bit build keeps 256 KiB arenas and 4 KiB pools, and the larger
+pools are only used with the radix tree described below
+(@@link cpy Include/internal/pycore_obmalloc.h "/* on 64-bit platforms use larger pools and arenas if we can */" +6@@).
+Arenas are mapped with `mmap()` where there is one
+(@@link cpy Doc/c-api/memory.rst ".. _pymalloc:" "uncover low level bugs within the C code."@@).
+
+Each pool starts with a header
+(@@link cpy Include/internal/pycore_obmalloc.h "/* Pool for small blocks. */" "typedef struct pool_header *poolp;"~-2@@):
+
+```c
+@@code cpy Include/internal/pycore_obmalloc.h "/* Pool for small blocks. */" "typedef struct pool_header *poolp;"~-2@@```
+
+The header takes 48 bytes, so a pool of 16-byte blocks holds
+(16384 - 48) / 16 = 1021 of them. The recording's class 0 is one such
+pool: 26 blocks in use and 995 available, 1021. `freeblock` is the head
+of a list of free blocks threaded through the blocks themselves: the
+first 8 bytes of a free block point at the next. `nextoffset` is where
+the pool's blocks that were never handed out begin. A pool is not cut
+into blocks when it is made; it is cut one block at a time, as the free
+list runs out.
+
+The pools of a size class that have a free block are on a list,
+`usedpools[]`. A full pool is on no list, and a pool whose blocks are
+all free goes back to its arena.
+
+## Handing out a block
+
+`pymalloc_alloc()` is the whole fast path
+(@@link cpy Objects/obmalloc.c "pymalloc_alloc(OMState *state, void *Py_UNUSED(ctx), size_t nbytes)"~-1 "    return (void *)bp;"~+1@@):
+
+```c
+@@code cpy Objects/obmalloc.c "pymalloc_alloc(OMState *state, void *Py_UNUSED(ctx), size_t nbytes)"~-1 "    return (void *)bp;"~+1@@```
+
+The size class is one shift. The first pool of the class gives the head
+of its free list, and the head moves on to the block it pointed at. When
+that was the last free block, `pymalloc_pool_extend()` takes the next
+block that was never handed out as the new free list, or, if there is
+none left, takes the full pool off the list
+(@@link cpy Objects/obmalloc.c "// Called when freelist is exhausted." "    pool->nextpool = next;"~+1@@):
+
+```c
+@@code cpy Objects/obmalloc.c "// Called when freelist is exhausted." "    pool->nextpool = next;"~+1@@```
+
+With no pool for the class, `allocate_from_new_pool()` takes a free pool
+from the arena that has the fewest, so that the emptier arenas can
+empty out and be given back, or maps a new arena. A request pymalloc
+does not take, 0 bytes or more than 512, returns `NULL` here, and
+`_PyObject_Malloc()` passes it on to `PyMem_RawMalloc()`
+(@@link cpy Objects/obmalloc.c "_PyObject_Malloc(void *ctx, size_t nbytes)"~-1 +13@@).
+The `WITH_VALGRIND` block at the top does the same for every request
+when the program runs under Valgrind, so that Valgrind sees each block
+as an allocation of its own.
+
+## Giving a block back
+
+`pymalloc_free()` puts the block on the front of its pool's free list,
+so the block freed last is the first one handed out again
+(@@link cpy Objects/obmalloc.c "pymalloc_free(OMState *state, void *Py_UNUSED(ctx), void *p)"~-1 "    insert_to_freepool(state, pool);"~+2@@).
+A pool that was full goes back on its class's list; a pool that is now
+empty goes to its arena's list of free pools; and an arena whose pools
+are all free is unmapped, except one: CPython keeps one wholly free
+arena, so that a loop that takes and frees one block at an arena's edge
+does not map and unmap an arena each time round
+(@@link cpy Objects/obmalloc.c "     * 1. If all the pools are free, return the arena to" "     *    arena on every iteration.  See bpo-37257."@@).
+
+`_debugmallocstats()` counts all of it: the recording shows 2 arenas,
+24 pools of 64-byte blocks, and 22 pools free.
+
+## Whose block is it?
+
+`PyObject_Free()` is given a pointer and nothing else. The pointer may
+be a pymalloc block, or a larger request that went to `malloc()`, and
+the two need different frees. pymalloc answers with a radix tree over
+the address bits above the arena size: on a 64-bit machine, three levels
+of 15, 15 and 14 bits
+(@@link cpy Include/internal/pycore_obmalloc.h "/* radix tree for tracking arena usage.  If enabled, used to implement" "#if SIZEOF_VOID_P == 8"~-2@@).
+The top level is a static array, and the lower levels are allocated as
+arenas appear: the recording's last lines are the tree, one node at
+each lower level, 655,360 bytes in all. A leaf says where the arenas
+that touch that megabyte of addresses start and end, since an arena from
+`mmap()` is aligned to a page, not to its own size
+(@@link cpy Objects/obmalloc.c "/* Return true if 'p' is a pointer inside an obmalloc arena." "    return (tail < lo) || (tail >= hi && hi != 0);"~+1@@):
+
+```c
+@@code cpy Objects/obmalloc.c "/* Return true if 'p' is a pointer inside an obmalloc arena." "    return (tail < lo) || (tail >= hi && hi != 0);"~+1@@```
+
+Before the radix tree, added in 3.10
+(@@link cpy Misc/NEWS.d/3.10.0a7.rst "Add a radix tree based memory map to track in-use obmalloc arenas." "``-DWITH_PYMALLOC_RADIX_TREE=0``."@@),
+pymalloc read an index from the header of the pool the address would be
+in, whether or not the memory was its own. That version is still in the
+file for builds without the tree, marked so that AddressSanitizer does
+not check its reads
+(@@link cpy Objects/obmalloc.c "static bool _Py_NO_SANITIZE_ADDRESS" +17@@).
+
+## minipy's allocator
+
+`src/obmalloc.h` has CPython's 64-bit numbers
+(@@link minipy src/obmalloc.h "#define ALIGNMENT 16" "#define INDEX2SIZE(i)"@@)
+and a pool header of the same 48 bytes
+(@@link minipy src/obmalloc.h "/* The header at the start of each pool, as CPython's pool_header. */" "#define POOL_OVERHEAD"@@):
+
+```c
+@@code minipy src/obmalloc.h "/* The header at the start of each pool, as CPython's pool_header. */" "#define POOL_OVERHEAD"@@```
+
+`object_malloc()` follows `pymalloc_alloc()`, with the pool extension
+written inline
+(@@link minipy src/obmalloc.c "/* CPython's pymalloc_alloc(): the first free block of the first pool of" "    step(false, fresh, false, pool, block);"~+2@@):
+
+```c
+@@code minipy src/obmalloc.c "/* CPython's pymalloc_alloc(): the first free block of the first pool of" "    step(false, fresh, false, pool, block);"~+2@@```
+
+`UNPOISON()` and `step()` come back below: one is for AddressSanitizer
+and the other for the trace, and neither does anything in a plain run.
+`object_free()` is `pymalloc_free()` with the arena bookkeeping
+simplified
+(@@link minipy src/obmalloc.c "/* CPython's pymalloc_free(): the block goes on the front of its pool's" "            free_arena(a);"~+2@@):
+
+```c
+@@code minipy src/obmalloc.c "/* CPython's pymalloc_free(): the block goes on the front of its pool's" "            free_arena(a);"~+2@@```
+
+minipy's arenas are aligned to their own size: `new_arena()` maps 2 MiB
+and unmaps the parts before and after an aligned megabyte
+(@@link minipy src/obmalloc.c "/* mmap() gives page-aligned memory: ask for twice the size and give back" "    return a;"~+1@@).
+So an address's arena is the address with its low 20 bits cleared, and
+the tree needs one bit per arena where CPython's leaf keeps two offsets
+(@@link minipy src/obmalloc.c "/* Which addresses are in an arena: a bit for each ARENA_SIZE-aligned" "static ArenaMapLeaf *arena_map"@@):
+
+```c
+@@code minipy src/obmalloc.c "bool address_in_range(const void *p)" +6@@```
+
+It has two levels of 14 bits over 48-bit addresses. A new pool comes from
+the arena with the fewest free pools, found by a walk over the arenas,
+where CPython keeps them sorted; and a wholly free arena is unmapped
+when another one is free, so one is kept, as in CPython
+(@@link minipy src/obmalloc.c "/* Is there a wholly free arena other than a? One is kept, as CPython" "    return false;"~+1@@).
+
+Every object type now allocates with `object_malloc()`: ints, floats
+and strs directly, and lists, tuples and dicts through `gc_alloc()`,
+which puts the collector's header in front. The items of a list and the
+tables of a dict are not objects and still come from `malloc()`, where
+CPython takes them from `PyMem_Malloc()`, also pymalloc.
+
+## A run, step by step
+
+`examples/pool.py` makes floats, frees some, and makes more:
+
+```python
+@@file examples/pool.py@@```
+
+{{< steps src="trace.json" widget="board" alt="The pools of minipy's allocator through examples/pool.py. Before the program, a pool of 64-byte blocks holds the variables' dict and a pool of 48-byte blocks the six names' strs. Each float goes into a pool of 32-byte blocks, at blocks 0, 1 and 2; del b frees block 1, which goes on the front of the free list, and d = 4.5 gets block 1 back. 10 ** 20 is an int of 48 bytes, put beside the names' strs, after seven blocks handed out and freed for the steps of the power. del a, c frees blocks 0 and 2, and the list [d, n] takes a block in a new pool of 80-byte blocks." >}}
+`./minipy --trace-pool examples/pool.py`: after each statement, each
+pool in use with its blocks as far as it has cut them, the object in
+each block or `free`, and the pool's free list. A block whose contents
+changed has a box around it.
+{{< /steps >}}
+
+The order of the free list is the point of the figure: after `del b`,
+block 1 is the head, so `d = 4.5` lands where `b` was, and after
+`del a, c` the list is 2, 0, then the blocks the power freed. Ints and
+names' strs share the 48-byte pool: a pool holds a size, not a type.
+
+## AddressSanitizer and the pools
+
+AddressSanitizer finds a use after free by watching `malloc()` and
+`free()`: a freed allocation is marked, and a read of it is reported
+with the stacks of the read, the free and the allocation. A pool
+allocator hides all of that. ASan sees one 1 MiB mapping that stays
+allocated, and a freed block in it is as readable as a live one. The C
+API documentation's advice is to turn pymalloc off in a build with
+AddressSanitizer (the pymalloc section linked above), and
+`PYTHONMALLOC=malloc` does that at run time.
+
+minipy does both things. `MINIPY_MALLOC=malloc` sends every object to
+`malloc()` and `free()`. And when it is compiled with AddressSanitizer,
+the allocator marks the blocks itself
+(@@link minipy src/obmalloc.c "/* Under AddressSanitizer, a block on a free list is poisoned: reading or" "#  define UNPOISON(p, n) ((void)(p), (void)(n))"~+1@@):
+
+```c
+@@code minipy src/obmalloc.c "/* Under AddressSanitizer, a block on a free list is poisoned: reading or" "#  define UNPOISON(p, n) ((void)(p), (void)(n))"~+1@@```
+
+A new arena is poisoned whole; a block is unpoisoned when it is handed
+out and poisoned again when it is freed. The pools are the code that
+runs, so `make check` runs the tests under ASan with them, and then
+again with `MINIPY_MALLOC=malloc`, for what poisoning cannot see. The
+difference shows on lesson 14's planted use-after-free,
+`tests/refbugs/uaf.c`:
+
+```text
+@@rec uaf.txt@@```
+
+Both stop at the same read, in `decref()` called from `dict_dealloc()`.
+With `malloc()`, the report is a `heap-use-after-free` with the stack
+of the free, `int_dealloc()`, and of the allocation. With the pools it
+is a `use-after-poison`, with no free to show: ASan knows the bytes are
+poisoned, not who poisoned them. The bug is found either way; the
+second report needs the first to explain it. `tests/refbugs.sh` checks
+both.
+
+## What the pools save
+
+`--alloc-stats` reports what the allocator did. `ex/churn.py` makes
+100,000 floats that live one turn of a loop, then keeps 20,000 lists of
+a float and a str:
+
+```python
+@@file ex/churn.py@@```
+
+```text
+@@rec alloc.txt@@```
+
+@@ALLOC@@
+
+## How it was tested
+
+```text
+@@rec tests.txt@@```
+
+@@TESTS@@
+
+## Where minipy differs
+
+- **No free lists per type.** On top of pymalloc, CPython keeps a few
+  freed floats, ints, lists, dicts and tuples of each size to reuse
+  without calling the allocator at all
+  (@@link cpy Include/internal/pycore_freelist_state.h "#  define PyTuple_MAXSAVESIZE 20" "Py_pymethodobjects_MAXFREELIST 20"@@);
+  `_debugmallocstats()` prints them after the arenas. minipy has none.
+- **Objects only.** Lists' items and dicts' tables come from `malloc()`.
+- **A freed pool is set up again** when it is reused, where CPython keeps
+  its free list if the size class is the same.
+- **No debug hooks.** `PYTHONMALLOC=debug` surrounds each block with
+  guard bytes and fills freed memory with `0xDD`
+  (@@link cpy Doc/c-api/memory.rst "These debug hooks fill dynamically allocated memory blocks with special," +5@@);
+  minipy relies on AddressSanitizer.
+- **mimalloc** is not part of minipy. The free-threaded build needs an
+  allocator that threads can share without a lock, and mimalloc's
+  per-thread heaps are that
+  (@@link cpy Doc/c-api/memory.rst ".. _mimalloc:" "cannot be combined with :option:`--disable-gil`."@@);
+  minipy has one thread.
+
+## Try it yourself
+
+1. A str's header in minipy is 40 bytes, and its text is stored after
+   it with a 0 at the end. What is the longest ASCII str that fits in a
+   64-byte block?
+
+   {{< answer >}}
+   40 + n + 1 ≤ 64, so 23 characters; 24 take an 80-byte block. `ex/ex1.py`
+   makes one of each, and `ex/last.py` prints the last frame of the
+   trace:
+
+   ```python
+@@file ex/ex1.py 3@@   ```
+
+   ```text
+@@rec ex1.txt 3@@   ```
+
+   The 23-character str shares the 64-byte pool with the variables'
+   dict; the other is alone in a pool of 80-byte blocks. The two names'
+   strs are 42 bytes, in the 48-byte pool.
+   {{< /answer >}}
+
+2. Which blocks do `d` and `e` get?
+
+   ```python
+@@file ex/ex2.py 3@@   ```
+
+   {{< answer >}}
+   The free list is last in, first out: `del a` puts block 0 on it, `del
+   c` puts block 2 in front of it, so `d` gets block 2 and `e` block 0.
+
+   ```text
+@@rec ex2.txt 3@@   ```
+   {{< /answer >}}
+
+3. `make test` does not compare `--trace-pool` with the debug build's
+   output. Why, and in which pool do the debug build's floats go?
+
+   {{< answer >}}
+   The debug build adds three fields to every object's header, 24 bytes,
+   so a float is 48 bytes and goes in the 48-byte pool, and the strs and
+   the list move up a class too:
+
+   ```text
+@@rec ex3.txt 3@@   ```
+   {{< /answer >}}
+
+## Sources
+
+minipy, tag [`lesson-19`](https://github.com/toothywalrus/minipy/tree/lesson-19):
+`src/obmalloc.h` and `src/obmalloc.c` (the allocator), `src/pooltrace.c`
+(the figure), `src/main.c` (`--alloc-stats`), `examples/pool.py`,
+`tests/obmalloc.c` (the allocator's own test), `tests/refbugs.sh`. Built
+with `cc` (Apple clang 21.0.0) on macOS; the outputs above were recorded
+with that build and Python 3.15.2 (`python3`). The scripts are in
+[`tools/lesson19/`](https://github.com/toothywalrus/minipy/tree/main/tools/lesson19),
+and `tools/record_lesson19.sh` records every output on this page.
+
+CPython v3.15.2:
+
+- @@link cpy Include/internal/pycore_pymem_init.h "#ifdef Py_GIL_DISABLED" "#endif  // WITH_PYMALLOC"@@ the allocators each build uses; @@link cpy Doc/c-api/memory.rst ".. _default-memory-allocators:" "Free-threaded debug build"@@ the table of defaults
+- @@link cpy configure.ac "AC_MSG_CHECKING([for --with-pymalloc])" "AC_MSG_RESULT([$with_pymalloc])"@@ `--with-pymalloc`; @@link cpy configure.ac "# --with-mimalloc" "AC_SUBST([INSTALL_MIMALLOC], [$with_mimalloc])"@@ `--with-mimalloc`
+- @@link cpy Doc/using/cmdline.rst ".. envvar:: PYTHONMALLOC" "      Added the ``\"default\"`` allocator."@@ `PYTHONMALLOC`; @@link cpy Doc/c-api/memory.rst ".. _pymalloc:" "uncover low level bugs within the C code."@@ pymalloc, and turning it off for AddressSanitizer; @@link cpy Doc/c-api/memory.rst ".. _mimalloc:" "cannot be combined with :option:`--disable-gil`."@@ mimalloc
+- @@link cpy Include/internal/pycore_obmalloc.h "/* NOTE: the following overviews were in the initial checkin, in 1998. In" +5@@ the note on the old overview; @@link cpy Include/internal/pycore_obmalloc.h "#define ALIGNMENT              16" "#define INDEX2SIZE(I)"@@ size classes; @@link cpy Include/internal/pycore_obmalloc.h "#define SMALL_REQUEST_THRESHOLD 512" +1@@ the threshold
+- @@link cpy Include/internal/pycore_obmalloc.h "/* on 64-bit platforms use larger pools and arenas if we can */" +6@@ and @@link cpy Include/internal/pycore_obmalloc.h "#ifdef USE_LARGE_ARENAS" "#define POOL_SIZE_MASK"@@ pool and arena sizes; @@link cpy Include/internal/pycore_obmalloc.h "/* Pool for small blocks. */" "typedef struct pool_header *poolp;"~-2@@ the pool header
+- @@link cpy Objects/obmalloc.c "pymalloc_alloc(OMState *state, void *Py_UNUSED(ctx), size_t nbytes)"~-1 "    return (void *)bp;"~+1@@ `pymalloc_alloc()`; @@link cpy Objects/obmalloc.c "// Called when freelist is exhausted." "    pool->nextpool = next;"~+1@@ `pymalloc_pool_extend()`; @@link cpy Objects/obmalloc.c "_PyObject_Malloc(void *ctx, size_t nbytes)"~-1 +13@@ `_PyObject_Malloc()`
+- @@link cpy Objects/obmalloc.c "pymalloc_free(OMState *state, void *Py_UNUSED(ctx), void *p)"~-1 "    insert_to_freepool(state, pool);"~+2@@ `pymalloc_free()`; @@link cpy Objects/obmalloc.c "     * 1. If all the pools are free, return the arena to" "     *    arena on every iteration.  See bpo-37257."@@ the arena kept
+- @@link cpy Include/internal/pycore_obmalloc.h "/* radix tree for tracking arena usage.  If enabled, used to implement" "#if SIZEOF_VOID_P == 8"~-2@@ the radix tree; @@link cpy Objects/obmalloc.c "/* Return true if 'p' is a pointer inside an obmalloc arena." "    return (tail < lo) || (tail >= hi && hi != 0);"~+1@@ `arena_map_is_used()`; @@link cpy Objects/obmalloc.c "static bool _Py_NO_SANITIZE_ADDRESS" +17@@ the version without the tree; @@link cpy Misc/NEWS.d/3.10.0a7.rst "Add a radix tree based memory map to track in-use obmalloc arenas." "``-DWITH_PYMALLOC_RADIX_TREE=0``."@@ the tree arrives
+- @@link cpy Doc/c-api/memory.rst "The three allocation domains are:" "  See :ref:`Memory Interface <memoryinterface>`."~+5@@ the domains; @@link cpy Doc/c-api/memory.rst "These debug hooks fill dynamically allocated memory blocks with special," +5@@ the debug hooks
+- @@link cpy Include/internal/pycore_freelist_state.h "#  define PyTuple_MAXSAVESIZE 20" "Py_pymethodobjects_MAXFREELIST 20"@@ the free lists per type
