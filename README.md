@@ -667,3 +667,7 @@ v3.15.2 checkout also writes OUTDIR/index.md. Recorders exist from
 lesson 11 on. Lesson 14's also needs `PYDEBUG`, the `python.exe` of a
 CPython v3.15.2 build configured `--with-pydebug`, which it runs as
 `python3.15d`.
+
+## Licence
+
+MIT, see `LICENSE`.
