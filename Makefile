@@ -5,10 +5,10 @@ CFLAGS += -std=c11 -Wall -Wextra -Werror -pedantic
 
 SRC = src/main.c src/tokenizer.c src/trace.c src/arena.c src/ast.c src/literal.c \
       src/parser.c src/ptrace.c src/strace.c src/dtrace.c src/eval.c src/etrace.c src/htrace.c src/otrace.c src/itrace.c src/utrace.c src/ltrace.c src/mtrace.c src/gtrace.c src/gc.c src/ctrace.c src/gentrace.c src/pooltrace.c src/object.c src/obmalloc.c src/intobject.c src/floatobject.c src/strobject.c src/listobject.c src/tupleobject.c src/dictobject.c \
-      src/opcode.c src/code.c src/asm.c
+      src/opcode.c src/code.c src/asm.c src/compile.c src/comptrace.c
 HDR = src/token.h src/tokenizer.h src/trace.h src/arena.h src/ast.h src/literal.h src/printable.h \
       src/parser.h src/ptrace.h src/strace.h src/dtrace.h src/eval.h src/etrace.h src/htrace.h src/otrace.h src/itrace.h src/utrace.h src/ltrace.h src/mtrace.h src/gtrace.h src/gc.h src/ctrace.h src/gentrace.h src/pooltrace.h src/object.h src/obmalloc.h \
-      src/opcode.h src/code.h src/asm.h
+      src/opcode.h src/code.h src/asm.h src/compile.h src/comptrace.h
 
 minipy: $(SRC) $(HDR)
 	$(CC) $(CFLAGS) -o $@ $(SRC)
@@ -76,6 +76,12 @@ compare-run: minipy
 compare-opcodes:
 	python3 tests/compare-opcodes.py
 
+# The compiler's instructions against CPython's, for every test program and
+# for random ones. Needs a CPython with its test modules (_testinternalcapi).
+compare-codegen: minipy
+	python3 tests/compare-codegen.py ./minipy
+	for seed in 1 2 3; do python3 tests/fuzz-codegen.py ./minipy $$seed 500 || exit 1; done
+
 # Random number expressions through both evaluators.
 fuzz-eval: minipy
 	for seed in 1 2 3; do python3 tests/fuzz-eval.py ./minipy $$seed 1000 || exit 1; done
@@ -117,4 +123,4 @@ clean:
 	    tests/obmalloc-test tests/obmalloc-asan
 	rm -rf minipy.dSYM minipy-asan.dSYM minipy-debug.dSYM tests/refbugs/*.dSYM
 
-.PHONY: test check refbugs compare compare-ast compare-run compare-opcodes fuzz fuzz-ast fuzz-eval fuzz-int fuzz-float fuzz-str fuzz-list fuzz-dict sweep expected clean
+.PHONY: test check refbugs compare compare-ast compare-run compare-opcodes compare-codegen fuzz fuzz-ast fuzz-eval fuzz-int fuzz-float fuzz-str fuzz-list fuzz-dict sweep expected clean

@@ -78,8 +78,14 @@ int code_const(Code *c, Object *value)
 int code_name(Code *c, const char *name)
 {
     /* Interned: equal names are one object, so the search compares
-       pointers. */
+       pointers. The str is the interpreter's own, so --refs does not count
+       it among the program's objects. */
+    int64_t created = objects_created;
+    bool quiet = objects_quiet;
+    objects_quiet = true;
     Object *s = str_intern_utf8(name, (int64_t)strlen(name), true);
+    objects_quiet = quiet;
+    objects_created = created;
     for (int i = 0; i < c->nnames; i++)
         if (c->names[i] == s) {
             decref(s);
@@ -140,7 +146,7 @@ static void lower(const InstrSeq *in, InstrSeq *out)
     for (int i = 0; i < in->n; i++) {
         Instr ins = in->items[i];
         at[i] = out->n;
-        if (ins.pos.lineno > 0)
+        if (ins.pos.lineno >= 0)
             pos = ins.pos;
         if (ins.op == JUMP_IF_FALSE || ins.op == JUMP_IF_TRUE) {
             seq_emit(out, COPY, 1, pos);

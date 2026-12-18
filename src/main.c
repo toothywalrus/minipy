@@ -1,6 +1,6 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 20 it runs programs whose values are objects: ints of any size,
+ * At lesson 21 it runs programs whose values are objects: ints of any size,
  * floats, strs, lists, tuples, dicts, bools, None and types, with operators
  * found in the types' slots.
  *   minipy file.py                run the program
@@ -21,6 +21,10 @@
  *   minipy --trace-pool file.py   the allocator's pools and their blocks
  * It can turn a list of instructions into a code object and list that:
  *   minipy --asm file.asm         the code object's instructions
+ * and compile a program into one, though nothing runs it yet:
+ *   minipy --dis file.py          the compiled program
+ *   minipy --codegen file.py      the compiler's list before assembly
+ *   minipy --trace-compile file.py  the same, one instruction at a time, as JSON
  * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
@@ -39,6 +43,8 @@
 #include <string.h>
 
 #include "asm.h"
+#include "compile.h"
+#include "comptrace.h"
 #include "parser.h"
 #include "ptrace.h"
 #include "strace.h"
@@ -164,6 +170,9 @@ static int usage(void)
           "       minipy --alloc-stats FILE.py\n"
           "       minipy --trace-pool FILE.py\n"
           "       minipy --asm FILE.asm\n"
+          "       minipy --dis FILE.py\n"
+          "       minipy --codegen FILE.py\n"
+          "       minipy --trace-compile FILE.py\n"
           "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
@@ -172,7 +181,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 20: instructions and code objects.\n", stderr);
+          "This is minipy at lesson 21: the compiler.\n", stderr);
     return 2;
 }
 
@@ -451,6 +460,47 @@ static int assembler(const char *path, const char *src)
     return ok ? 0 : 1;
 }
 
+/* --dis, --codegen and --trace-compile: parse, check and compile, without
+   running. */
+static int compiler(const char *path, char *src, int len, bool implicit_newline, bool codegen,
+                    bool trace)
+{
+    Tokenizer t;
+    Parser p;
+    Arena arena;
+    Eval ev;
+    Code code;
+    int status = 0;
+    arena_init(&arena);
+    tokenizer_init(&t, src, len, implicit_newline);
+    parser_init(&p, &t, &arena);
+    eval_init(&ev, NULL);
+    code_init(&code);
+    Module *m = parse_module(&p);
+    if (!m) {
+        fprintf(stderr, "%s:%d:%d: error: %s\n", path, p.error_line, p.error_col + 1, p.error);
+        status = 1;
+    } else if (!eval_check(&ev, m)) {
+        fprintf(stderr, "%s:%d:%d: error: %s\n", path, ev.error_line, ev.error_col + 1, ev.error);
+        status = 1;
+    } else {
+        CompileTrace tr;
+        if (trace)
+            compile_trace_begin(&tr, stdout, src);
+        compile_module(&code, m, ev.imports, codegen ? stdout : NULL,
+                       trace ? compile_trace_step : NULL, &tr);
+        if (trace)
+            compile_trace_end(&tr);
+        else if (!codegen)
+            code_dis(stdout, &code);
+    }
+    code_free(&code);
+    eval_free(&ev);
+    eval_clear_interned();
+    arena_free(&arena);
+    return status;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && argv[1][0] != '-') {
@@ -482,6 +532,8 @@ int main(int argc, char **argv)
     bool alloc_stats = strcmp(mode, "--alloc-stats") == 0;
     bool trace_pool = strcmp(mode, "--trace-pool") == 0;
     bool asm_mode = strcmp(mode, "--asm") == 0;
+    bool trace_compile = strcmp(mode, "--trace-compile") == 0;
+    bool dis = strcmp(mode, "--dis") == 0, codegen = strcmp(mode, "--codegen") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
@@ -489,7 +541,8 @@ int main(int argc, char **argv)
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
     if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap && !trace_ops &&
         !trace_int && !trace_str && !trace_list && !trace_dict && !trace_names && !trace_gc &&
-        !trace_collect && !stats && !trace_gens && !alloc_stats && !trace_pool && !asm_mode)
+        !trace_collect && !stats && !trace_gens && !alloc_stats && !trace_pool && !asm_mode &&
+        !dis && !codegen && !trace_compile)
         return usage();
 
     const char *path = argv[2];
@@ -514,6 +567,8 @@ int main(int argc, char **argv)
                  : alloc_stats ? run(path, src, len, implicit_newline, RUN_ALLOC_STATS)
                  : trace_pool ? run(path, src, len, implicit_newline, RUN_TRACE_POOL)
                  : asm_mode ? assembler(path, src)
+                 : dis || codegen || trace_compile
+                     ? compiler(path, src, len, implicit_newline, codegen, trace_compile)
                  : parser ? parse(path, src, len, implicit_newline, mode)
                           : tokenize(path, src, len, implicit_newline, trace);
     free(src);

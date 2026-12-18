@@ -1,0 +1,78 @@
+line  byte  depth  instruction
+   0     0      0  RESUME               0
+   1     2      0  LOAD_CONST           0 (0)
+         4      1  LOAD_CONST           1 (None)
+         6      2  IMPORT_NAME          0 (gc)
+         8      1  STORE_NAME           0 (gc)
+   2    10      0  LOAD_CONST           2 (1)
+        12      1  LOAD_CONST           3 (2)
+        14      2  BUILD_LIST           2
+        16      1  COPY                 1
+        18      2  STORE_NAME           1 (a)
+        20      1  STORE_NAME           2 (b)
+   3    22      0  LOAD_NAME            1 (a)
+        24      1  LOAD_CONST           0 (0)
+        26      2  COPY                 2
+        28      3  COPY                 2
+        30      4  BINARY_OP           26 ([])
+        32      3  LOAD_NAME            1 (a)
+        34      4  TO_BOOL
+        36      4  POP_JUMP_IF_FALSE    2 (to 42)
+        38      3  LOAD_CONST           2 (1)
+        40      4  JUMP_FORWARD         1 (to 44)
+        42      3  LOAD_CONST           3 (2)
+        44      4  BINARY_OP           13 (+=)
+        46      3  SWAP                 3
+        48      3  SWAP                 2
+        50      3  STORE_SUBSCR
+   4    52      0  LOAD_NAME            3 (print)
+        54      1  PUSH_NULL
+        56      2  LOAD_CONST           2 (1)
+        58      3  LOAD_NAME            1 (a)
+        60      4  LOAD_CONST           0 (0)
+        62      5  BINARY_OP           26 ([])
+        64      4  SWAP                 2
+        66      4  COPY                 2
+        68      5  COMPARE_OP           2 (<)
+        70      4  COPY                 1
+        72      5  TO_BOOL
+        74      5  POP_JUMP_IF_FALSE    4 (to 84)
+        76      4  POP_TOP
+        78      3  LOAD_CONST           4 (5)
+        80      4  COMPARE_OP           2 (<)
+        82      3  JUMP_FORWARD         2 (to 88)
+        84      4  SWAP                 2
+        86      4  POP_TOP
+        88      3  LOAD_NAME            1 (a)
+        90      4  TO_BOOL
+        92      4  UNARY_NOT
+        94      4  COPY                 1
+        96      5  TO_BOOL
+        98      5  POP_JUMP_IF_TRUE     2 (to 104)
+       100      4  POP_TOP
+       102      3  LOAD_CONST           5 (7)
+       104      4  CALL                 2
+       106      1  POP_TOP
+   5   108      0  LOAD_NAME            2 (b)
+       110      1  LOAD_ATTR            9 (append + NULL|self)
+       112      2  LOAD_NAME            0 (gc)
+       114      3  LOAD_ATTR           10 (collect)
+       116      3  PUSH_NULL
+       118      4  CALL                 0
+       120      3  CALL                 1
+       122      1  POP_TOP
+   6   124      0  LOAD_NAME            1 (a)
+       126      1  LOAD_CONST           0 (0)
+       128      2  DELETE_SUBSCR
+       130      0  DELETE_NAME          2 (b)
+   7   132      0  LOAD_CONST           2 (1)
+       134      1  UNARY_NEGATIVE
+       136      1  LOAD_CONST           6 (1.0)
+       138      2  CALL_INTRINSIC_1     5
+       140      2  LOAD_CONST           7 (True)
+       142      3  LOAD_CONST           2 (1)
+       144      4  BUILD_TUPLE          4
+       146      1  STORE_NAME           6 (t)
+       148      0  LOAD_CONST           1 (None)
+       150      1  RETURN_VALUE
+152 bytes, 8 constants, 7 names, stack size 5

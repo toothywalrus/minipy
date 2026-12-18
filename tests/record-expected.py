@@ -4,7 +4,7 @@
 
 tests/parse/NAME.ast and NAME.err from `minipy --ast`, tests/run/NAME.out
 and NAME.err from running `minipy NAME.py`, tests/asm/NAME.out and NAME.err
-from `minipy --asm`, and every
+from `minipy --asm`, tests/dis/NAME.out from `minipy --dis`, and every
 tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
 `--trace-expr`, NAME.stmt.json from `--trace-stmt`, NAME.decide.json from
 `--trace-decide`, NAME.eval.json from `--trace-eval`, NAME.heap.json from
@@ -53,6 +53,9 @@ def main():
         if run.stderr:
             with open(path[:-4] + ".err", "wb") as f:
                 f.write(run.stderr)
+    for path in sorted(glob.glob("tests/dis/*.py")):
+        with open(path[:-3] + ".out", "wb") as f:
+            f.write(subprocess.run([exe, "--dis", path], capture_output=True).stdout)
     for path in sorted(glob.glob("tests/cycles/*.py")):
         run = subprocess.run([exe, "--refs", path], capture_output=True)
         with open(path[:-3] + ".out", "wb") as f:

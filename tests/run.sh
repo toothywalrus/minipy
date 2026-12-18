@@ -21,7 +21,8 @@
 #   NAME.out   the expected listing
 #   NAME.err   as above
 #
-# and each tests/run/NAME.py again with `minipy --refs NAME.py`, whose last line must
+# and tests/dis/NAME.py with `minipy --dis` (NAME.out), and each
+# tests/run/NAME.py again with `minipy --refs NAME.py`, whose last line must
 # say that no object is left alive and that every static object is back to
 # its starting reference count, whether the program ended normally or not.
 # The debug build (minipy-debug) also prints the total of references held,
@@ -91,6 +92,7 @@ run_cases --tokens tests/cases out
 run_cases --ast tests/parse ast
 run_cases "" tests/run out
 run_cases --asm tests/asm out asm
+run_cases --dis tests/dis out
 
 for f in tests/run/*.py; do
     "$MINIPY" --refs "$f" > /dev/null 2> "$tmp/err"
