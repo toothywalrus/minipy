@@ -1,0 +1,1 @@
+tests/asm/err-op.asm:1: error: not an argument for this instruction

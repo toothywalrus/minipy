@@ -16,7 +16,12 @@
 #   NAME.out   expected stdout
 #   NAME.err   as above
 #
-# and each of them again with `minipy --refs NAME.py`, whose last line must
+# then tests/asm/NAME.asm the same way with `minipy --asm`:
+#
+#   NAME.out   the expected listing
+#   NAME.err   as above
+#
+# and each tests/run/NAME.py again with `minipy --refs NAME.py`, whose last line must
 # say that no object is left alive and that every static object is back to
 # its starting reference count, whether the program ended normally or not.
 # The debug build (minipy-debug) also prints the total of references held,
@@ -63,9 +68,10 @@ check() {   # name, what, expected file, actual file
     return 1
 }
 
-run_cases() {   # mode (may be empty), directory, extension of the expected stdout
-    for f in "$2"/*.py; do
-        base=${f%.py}
+run_cases() {   # mode (may be empty), directory, extension of the expected
+                # stdout, extension of the programs (py if not given)
+    for f in "$2"/*."${4:-py}"; do
+        base=${f%.*}
         "$MINIPY" $1 "$f" > "$tmp/out" 2> "$tmp/err"
         status=$?
         ok=1
@@ -84,6 +90,7 @@ run_cases() {   # mode (may be empty), directory, extension of the expected stdo
 run_cases --tokens tests/cases out
 run_cases --ast tests/parse ast
 run_cases "" tests/run out
+run_cases --asm tests/asm out asm
 
 for f in tests/run/*.py; do
     "$MINIPY" --refs "$f" > /dev/null 2> "$tmp/err"

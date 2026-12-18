@@ -1,6 +1,6 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 19 it runs programs whose values are objects: ints of any size,
+ * At lesson 20 it runs programs whose values are objects: ints of any size,
  * floats, strs, lists, tuples, dicts, bools, None and types, with operators
  * found in the types' slots.
  *   minipy file.py                run the program
@@ -19,6 +19,8 @@
  *   minipy --trace-gens file.py   the containers in their generations
  *   minipy --alloc-stats file.py  run it, then report the allocator's work
  *   minipy --trace-pool file.py   the allocator's pools and their blocks
+ * It can turn a list of instructions into a code object and list that:
+ *   minipy --asm file.asm         the code object's instructions
  * and it can show each stage before that:
  *   minipy --tokens file.py       one token per line, in the format of
  *                                 `python3 -m tokenize -e`
@@ -36,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "asm.h"
 #include "parser.h"
 #include "ptrace.h"
 #include "strace.h"
@@ -160,6 +163,7 @@ static int usage(void)
           "       minipy --trace-gens FILE.py\n"
           "       minipy --alloc-stats FILE.py\n"
           "       minipy --trace-pool FILE.py\n"
+          "       minipy --asm FILE.asm\n"
           "       minipy --tokens FILE.py\n"
           "       minipy --trace FILE.py\n"
           "       minipy --ast FILE.py\n"
@@ -168,7 +172,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 19: the object allocator.\n", stderr);
+          "This is minipy at lesson 20: instructions and code objects.\n", stderr);
     return 2;
 }
 
@@ -428,6 +432,25 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
     return status;
 }
 
+/* --asm: assemble a list of instructions and list the code object. */
+static int assembler(const char *path, const char *src)
+{
+    Code code;
+    const char *error;
+    int line;
+    objects_init();
+    code_init(&code);
+    bool ok = asm_text(&code, src, &error, &line);
+    if (ok)
+        code_dis(stdout, &code);
+    fflush(stdout);
+    if (!ok)
+        fprintf(stderr, "%s:%d: error: %s\n", path, line, error);
+    code_free(&code);
+    eval_clear_interned();
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && argv[1][0] != '-') {
@@ -458,6 +481,7 @@ int main(int argc, char **argv)
     bool trace_gens = strcmp(mode, "--trace-gens") == 0;
     bool alloc_stats = strcmp(mode, "--alloc-stats") == 0;
     bool trace_pool = strcmp(mode, "--trace-pool") == 0;
+    bool asm_mode = strcmp(mode, "--asm") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
     bool trace = strcmp(mode, "--trace") == 0;
     bool parser = strcmp(mode, "--ast") == 0 || strcmp(mode, "--ast-attrs") == 0 ||
@@ -465,7 +489,7 @@ int main(int argc, char **argv)
                   strcmp(mode, "--decisions") == 0 || strcmp(mode, "--trace-decide") == 0;
     if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap && !trace_ops &&
         !trace_int && !trace_str && !trace_list && !trace_dict && !trace_names && !trace_gc &&
-        !trace_collect && !stats && !trace_gens && !alloc_stats && !trace_pool)
+        !trace_collect && !stats && !trace_gens && !alloc_stats && !trace_pool && !asm_mode)
         return usage();
 
     const char *path = argv[2];
@@ -489,6 +513,7 @@ int main(int argc, char **argv)
                  : trace_gens ? run(path, src, len, implicit_newline, RUN_TRACE_GENS)
                  : alloc_stats ? run(path, src, len, implicit_newline, RUN_ALLOC_STATS)
                  : trace_pool ? run(path, src, len, implicit_newline, RUN_TRACE_POOL)
+                 : asm_mode ? assembler(path, src)
                  : parser ? parse(path, src, len, implicit_newline, mode)
                           : tokenize(path, src, len, implicit_newline, trace);
     free(src);

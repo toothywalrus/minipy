@@ -3,7 +3,8 @@
     python3 tests/record-expected.py ./minipy
 
 tests/parse/NAME.ast and NAME.err from `minipy --ast`, tests/run/NAME.out
-and NAME.err from running `minipy NAME.py`, and every
+and NAME.err from running `minipy NAME.py`, tests/asm/NAME.out and NAME.err
+from `minipy --asm`, and every
 tests/traces/NAME.json from `minipy --trace` (NAME.expr.json from
 `--trace-expr`, NAME.stmt.json from `--trace-stmt`, NAME.decide.json from
 `--trace-decide`, NAME.eval.json from `--trace-eval`, NAME.heap.json from
@@ -45,6 +46,13 @@ def main():
                 f.write(run.stderr)
         elif os.path.exists(base + ".err"):
             print(f"{base}.err: no error any more; remove it")
+    for path in sorted(glob.glob("tests/asm/*.asm")):
+        run = subprocess.run([exe, "--asm", path], capture_output=True)
+        with open(path[:-4] + ".out", "wb") as f:
+            f.write(run.stdout)
+        if run.stderr:
+            with open(path[:-4] + ".err", "wb") as f:
+                f.write(run.stderr)
     for path in sorted(glob.glob("tests/cycles/*.py")):
         run = subprocess.run([exe, "--refs", path], capture_output=True)
         with open(path[:-3] + ".out", "wb") as f:

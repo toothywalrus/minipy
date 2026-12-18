@@ -1,0 +1,19 @@
+line  byte  depth  instruction
+   5     0      0  LOAD_CONST           0 (3)
+   6     2      1  STORE_NAME           0 (x)
+   7     4      0  LOAD_NAME            0 (x)
+   8     6      1  TO_BOOL
+   9     8      1  POP_JUMP_IF_FALSE   10 (to 30)
+  10    10      0  LOAD_NAME            1 (print)
+  11    12      1  PUSH_NULL
+  12    14      2  LOAD_NAME            0 (x)
+  13    16      3  CALL                 1
+  14    18      1  POP_TOP
+  15    20      0  LOAD_NAME            0 (x)
+  16    22      1  LOAD_CONST           1 (1)
+  17    24      2  BINARY_OP           10 (-)
+  18    26      1  STORE_NAME           0 (x)
+  19    28      0  JUMP_BACKWARD       13 (to 4)
+  20    30      0  LOAD_CONST           2 (None)
+  21    32      1  RETURN_VALUE
+34 bytes, 3 constants, 2 names, stack size 3

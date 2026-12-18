@@ -1,0 +1,1 @@
+tests/asm/err-short.asm:2: error: not enough values on the stack

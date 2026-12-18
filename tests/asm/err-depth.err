@@ -1,0 +1,1 @@
+tests/asm/err-depth.asm:5: error: two paths reach this instruction with different stack depths

@@ -1,0 +1,608 @@
+line  byte  depth  instruction
+   2     0      0  LOAD_NAME            0 (x)
+   3     2      1  TO_BOOL
+   4     4      1  POP_JUMP_IF_FALSE  646 (to 1300)
+   5     8      0  LOAD_CONST           0 (0)
+   6    10      1  POP_TOP
+   7    12      0  LOAD_CONST           1 (1)
+   8    14      1  POP_TOP
+   9    16      0  LOAD_CONST           2 (2)
+  10    18      1  POP_TOP
+  11    20      0  LOAD_CONST           3 (3)
+  12    22      1  POP_TOP
+  13    24      0  LOAD_CONST           4 (4)
+  14    26      1  POP_TOP
+  15    28      0  LOAD_CONST           5 (5)
+  16    30      1  POP_TOP
+  17    32      0  LOAD_CONST           6 (6)
+  18    34      1  POP_TOP
+  19    36      0  LOAD_CONST           7 (7)
+  20    38      1  POP_TOP
+  21    40      0  LOAD_CONST           8 (8)
+  22    42      1  POP_TOP
+  23    44      0  LOAD_CONST           9 (9)
+  24    46      1  POP_TOP
+  25    48      0  LOAD_CONST          10 (10)
+  26    50      1  POP_TOP
+  27    52      0  LOAD_CONST          11 (11)
+  28    54      1  POP_TOP
+  29    56      0  LOAD_CONST          12 (12)
+  30    58      1  POP_TOP
+  31    60      0  LOAD_CONST          13 (13)
+  32    62      1  POP_TOP
+  33    64      0  LOAD_CONST          14 (14)
+  34    66      1  POP_TOP
+  35    68      0  LOAD_CONST          15 (15)
+  36    70      1  POP_TOP
+  37    72      0  LOAD_CONST          16 (16)
+  38    74      1  POP_TOP
+  39    76      0  LOAD_CONST          17 (17)
+  40    78      1  POP_TOP
+  41    80      0  LOAD_CONST          18 (18)
+  42    82      1  POP_TOP
+  43    84      0  LOAD_CONST          19 (19)
+  44    86      1  POP_TOP
+  45    88      0  LOAD_CONST          20 (20)
+  46    90      1  POP_TOP
+  47    92      0  LOAD_CONST          21 (21)
+  48    94      1  POP_TOP
+  49    96      0  LOAD_CONST          22 (22)
+  50    98      1  POP_TOP
+  51   100      0  LOAD_CONST          23 (23)
+  52   102      1  POP_TOP
+  53   104      0  LOAD_CONST          24 (24)
+  54   106      1  POP_TOP
+  55   108      0  LOAD_CONST          25 (25)
+  56   110      1  POP_TOP
+  57   112      0  LOAD_CONST          26 (26)
+  58   114      1  POP_TOP
+  59   116      0  LOAD_CONST          27 (27)
+  60   118      1  POP_TOP
+  61   120      0  LOAD_CONST          28 (28)
+  62   122      1  POP_TOP
+  63   124      0  LOAD_CONST          29 (29)
+  64   126      1  POP_TOP
+  65   128      0  LOAD_CONST          30 (30)
+  66   130      1  POP_TOP
+  67   132      0  LOAD_CONST          31 (31)
+  68   134      1  POP_TOP
+  69   136      0  LOAD_CONST          32 (32)
+  70   138      1  POP_TOP
+  71   140      0  LOAD_CONST          33 (33)
+  72   142      1  POP_TOP
+  73   144      0  LOAD_CONST          34 (34)
+  74   146      1  POP_TOP
+  75   148      0  LOAD_CONST          35 (35)
+  76   150      1  POP_TOP
+  77   152      0  LOAD_CONST          36 (36)
+  78   154      1  POP_TOP
+  79   156      0  LOAD_CONST          37 (37)
+  80   158      1  POP_TOP
+  81   160      0  LOAD_CONST          38 (38)
+  82   162      1  POP_TOP
+  83   164      0  LOAD_CONST          39 (39)
+  84   166      1  POP_TOP
+  85   168      0  LOAD_CONST          40 (40)
+  86   170      1  POP_TOP
+  87   172      0  LOAD_CONST          41 (41)
+  88   174      1  POP_TOP
+  89   176      0  LOAD_CONST          42 (42)
+  90   178      1  POP_TOP
+  91   180      0  LOAD_CONST          43 (43)
+  92   182      1  POP_TOP
+  93   184      0  LOAD_CONST          44 (44)
+  94   186      1  POP_TOP
+  95   188      0  LOAD_CONST          45 (45)
+  96   190      1  POP_TOP
+  97   192      0  LOAD_CONST          46 (46)
+  98   194      1  POP_TOP
+  99   196      0  LOAD_CONST          47 (47)
+ 100   198      1  POP_TOP
+ 101   200      0  LOAD_CONST          48 (48)
+ 102   202      1  POP_TOP
+ 103   204      0  LOAD_CONST          49 (49)
+ 104   206      1  POP_TOP
+ 105   208      0  LOAD_CONST          50 (50)
+ 106   210      1  POP_TOP
+ 107   212      0  LOAD_CONST          51 (51)
+ 108   214      1  POP_TOP
+ 109   216      0  LOAD_CONST          52 (52)
+ 110   218      1  POP_TOP
+ 111   220      0  LOAD_CONST          53 (53)
+ 112   222      1  POP_TOP
+ 113   224      0  LOAD_CONST          54 (54)
+ 114   226      1  POP_TOP
+ 115   228      0  LOAD_CONST          55 (55)
+ 116   230      1  POP_TOP
+ 117   232      0  LOAD_CONST          56 (56)
+ 118   234      1  POP_TOP
+ 119   236      0  LOAD_CONST          57 (57)
+ 120   238      1  POP_TOP
+ 121   240      0  LOAD_CONST          58 (58)
+ 122   242      1  POP_TOP
+ 123   244      0  LOAD_CONST          59 (59)
+ 124   246      1  POP_TOP
+ 125   248      0  LOAD_CONST          60 (60)
+ 126   250      1  POP_TOP
+ 127   252      0  LOAD_CONST          61 (61)
+ 128   254      1  POP_TOP
+ 129   256      0  LOAD_CONST          62 (62)
+ 130   258      1  POP_TOP
+ 131   260      0  LOAD_CONST          63 (63)
+ 132   262      1  POP_TOP
+ 133   264      0  LOAD_CONST          64 (64)
+ 134   266      1  POP_TOP
+ 135   268      0  LOAD_CONST          65 (65)
+ 136   270      1  POP_TOP
+ 137   272      0  LOAD_CONST          66 (66)
+ 138   274      1  POP_TOP
+ 139   276      0  LOAD_CONST          67 (67)
+ 140   278      1  POP_TOP
+ 141   280      0  LOAD_CONST          68 (68)
+ 142   282      1  POP_TOP
+ 143   284      0  LOAD_CONST          69 (69)
+ 144   286      1  POP_TOP
+ 145   288      0  LOAD_CONST          70 (70)
+ 146   290      1  POP_TOP
+ 147   292      0  LOAD_CONST          71 (71)
+ 148   294      1  POP_TOP
+ 149   296      0  LOAD_CONST          72 (72)
+ 150   298      1  POP_TOP
+ 151   300      0  LOAD_CONST          73 (73)
+ 152   302      1  POP_TOP
+ 153   304      0  LOAD_CONST          74 (74)
+ 154   306      1  POP_TOP
+ 155   308      0  LOAD_CONST          75 (75)
+ 156   310      1  POP_TOP
+ 157   312      0  LOAD_CONST          76 (76)
+ 158   314      1  POP_TOP
+ 159   316      0  LOAD_CONST          77 (77)
+ 160   318      1  POP_TOP
+ 161   320      0  LOAD_CONST          78 (78)
+ 162   322      1  POP_TOP
+ 163   324      0  LOAD_CONST          79 (79)
+ 164   326      1  POP_TOP
+ 165   328      0  LOAD_CONST          80 (80)
+ 166   330      1  POP_TOP
+ 167   332      0  LOAD_CONST          81 (81)
+ 168   334      1  POP_TOP
+ 169   336      0  LOAD_CONST          82 (82)
+ 170   338      1  POP_TOP
+ 171   340      0  LOAD_CONST          83 (83)
+ 172   342      1  POP_TOP
+ 173   344      0  LOAD_CONST          84 (84)
+ 174   346      1  POP_TOP
+ 175   348      0  LOAD_CONST          85 (85)
+ 176   350      1  POP_TOP
+ 177   352      0  LOAD_CONST          86 (86)
+ 178   354      1  POP_TOP
+ 179   356      0  LOAD_CONST          87 (87)
+ 180   358      1  POP_TOP
+ 181   360      0  LOAD_CONST          88 (88)
+ 182   362      1  POP_TOP
+ 183   364      0  LOAD_CONST          89 (89)
+ 184   366      1  POP_TOP
+ 185   368      0  LOAD_CONST          90 (90)
+ 186   370      1  POP_TOP
+ 187   372      0  LOAD_CONST          91 (91)
+ 188   374      1  POP_TOP
+ 189   376      0  LOAD_CONST          92 (92)
+ 190   378      1  POP_TOP
+ 191   380      0  LOAD_CONST          93 (93)
+ 192   382      1  POP_TOP
+ 193   384      0  LOAD_CONST          94 (94)
+ 194   386      1  POP_TOP
+ 195   388      0  LOAD_CONST          95 (95)
+ 196   390      1  POP_TOP
+ 197   392      0  LOAD_CONST          96 (96)
+ 198   394      1  POP_TOP
+ 199   396      0  LOAD_CONST          97 (97)
+ 200   398      1  POP_TOP
+ 201   400      0  LOAD_CONST          98 (98)
+ 202   402      1  POP_TOP
+ 203   404      0  LOAD_CONST          99 (99)
+ 204   406      1  POP_TOP
+ 205   408      0  LOAD_CONST         100 (100)
+ 206   410      1  POP_TOP
+ 207   412      0  LOAD_CONST         101 (101)
+ 208   414      1  POP_TOP
+ 209   416      0  LOAD_CONST         102 (102)
+ 210   418      1  POP_TOP
+ 211   420      0  LOAD_CONST         103 (103)
+ 212   422      1  POP_TOP
+ 213   424      0  LOAD_CONST         104 (104)
+ 214   426      1  POP_TOP
+ 215   428      0  LOAD_CONST         105 (105)
+ 216   430      1  POP_TOP
+ 217   432      0  LOAD_CONST         106 (106)
+ 218   434      1  POP_TOP
+ 219   436      0  LOAD_CONST         107 (107)
+ 220   438      1  POP_TOP
+ 221   440      0  LOAD_CONST         108 (108)
+ 222   442      1  POP_TOP
+ 223   444      0  LOAD_CONST         109 (109)
+ 224   446      1  POP_TOP
+ 225   448      0  LOAD_CONST         110 (110)
+ 226   450      1  POP_TOP
+ 227   452      0  LOAD_CONST         111 (111)
+ 228   454      1  POP_TOP
+ 229   456      0  LOAD_CONST         112 (112)
+ 230   458      1  POP_TOP
+ 231   460      0  LOAD_CONST         113 (113)
+ 232   462      1  POP_TOP
+ 233   464      0  LOAD_CONST         114 (114)
+ 234   466      1  POP_TOP
+ 235   468      0  LOAD_CONST         115 (115)
+ 236   470      1  POP_TOP
+ 237   472      0  LOAD_CONST         116 (116)
+ 238   474      1  POP_TOP
+ 239   476      0  LOAD_CONST         117 (117)
+ 240   478      1  POP_TOP
+ 241   480      0  LOAD_CONST         118 (118)
+ 242   482      1  POP_TOP
+ 243   484      0  LOAD_CONST         119 (119)
+ 244   486      1  POP_TOP
+ 245   488      0  LOAD_CONST         120 (120)
+ 246   490      1  POP_TOP
+ 247   492      0  LOAD_CONST         121 (121)
+ 248   494      1  POP_TOP
+ 249   496      0  LOAD_CONST         122 (122)
+ 250   498      1  POP_TOP
+ 251   500      0  LOAD_CONST         123 (123)
+ 252   502      1  POP_TOP
+ 253   504      0  LOAD_CONST         124 (124)
+ 254   506      1  POP_TOP
+ 255   508      0  LOAD_CONST         125 (125)
+ 256   510      1  POP_TOP
+ 257   512      0  LOAD_CONST         126 (126)
+ 258   514      1  POP_TOP
+ 259   516      0  LOAD_CONST         127 (127)
+ 260   518      1  POP_TOP
+ 261   520      0  LOAD_CONST         128 (128)
+ 262   522      1  POP_TOP
+ 263   524      0  LOAD_CONST         129 (129)
+ 264   526      1  POP_TOP
+ 265   528      0  LOAD_CONST         130 (130)
+ 266   530      1  POP_TOP
+ 267   532      0  LOAD_CONST         131 (131)
+ 268   534      1  POP_TOP
+ 269   536      0  LOAD_CONST         132 (132)
+ 270   538      1  POP_TOP
+ 271   540      0  LOAD_CONST         133 (133)
+ 272   542      1  POP_TOP
+ 273   544      0  LOAD_CONST         134 (134)
+ 274   546      1  POP_TOP
+ 275   548      0  LOAD_CONST         135 (135)
+ 276   550      1  POP_TOP
+ 277   552      0  LOAD_CONST         136 (136)
+ 278   554      1  POP_TOP
+ 279   556      0  LOAD_CONST         137 (137)
+ 280   558      1  POP_TOP
+ 281   560      0  LOAD_CONST         138 (138)
+ 282   562      1  POP_TOP
+ 283   564      0  LOAD_CONST         139 (139)
+ 284   566      1  POP_TOP
+ 285   568      0  LOAD_CONST         140 (140)
+ 286   570      1  POP_TOP
+ 287   572      0  LOAD_CONST         141 (141)
+ 288   574      1  POP_TOP
+ 289   576      0  LOAD_CONST         142 (142)
+ 290   578      1  POP_TOP
+ 291   580      0  LOAD_CONST         143 (143)
+ 292   582      1  POP_TOP
+ 293   584      0  LOAD_CONST         144 (144)
+ 294   586      1  POP_TOP
+ 295   588      0  LOAD_CONST         145 (145)
+ 296   590      1  POP_TOP
+ 297   592      0  LOAD_CONST         146 (146)
+ 298   594      1  POP_TOP
+ 299   596      0  LOAD_CONST         147 (147)
+ 300   598      1  POP_TOP
+ 301   600      0  LOAD_CONST         148 (148)
+ 302   602      1  POP_TOP
+ 303   604      0  LOAD_CONST         149 (149)
+ 304   606      1  POP_TOP
+ 305   608      0  LOAD_CONST         150 (150)
+ 306   610      1  POP_TOP
+ 307   612      0  LOAD_CONST         151 (151)
+ 308   614      1  POP_TOP
+ 309   616      0  LOAD_CONST         152 (152)
+ 310   618      1  POP_TOP
+ 311   620      0  LOAD_CONST         153 (153)
+ 312   622      1  POP_TOP
+ 313   624      0  LOAD_CONST         154 (154)
+ 314   626      1  POP_TOP
+ 315   628      0  LOAD_CONST         155 (155)
+ 316   630      1  POP_TOP
+ 317   632      0  LOAD_CONST         156 (156)
+ 318   634      1  POP_TOP
+ 319   636      0  LOAD_CONST         157 (157)
+ 320   638      1  POP_TOP
+ 321   640      0  LOAD_CONST         158 (158)
+ 322   642      1  POP_TOP
+ 323   644      0  LOAD_CONST         159 (159)
+ 324   646      1  POP_TOP
+ 325   648      0  LOAD_CONST         160 (160)
+ 326   650      1  POP_TOP
+ 327   652      0  LOAD_CONST         161 (161)
+ 328   654      1  POP_TOP
+ 329   656      0  LOAD_CONST         162 (162)
+ 330   658      1  POP_TOP
+ 331   660      0  LOAD_CONST         163 (163)
+ 332   662      1  POP_TOP
+ 333   664      0  LOAD_CONST         164 (164)
+ 334   666      1  POP_TOP
+ 335   668      0  LOAD_CONST         165 (165)
+ 336   670      1  POP_TOP
+ 337   672      0  LOAD_CONST         166 (166)
+ 338   674      1  POP_TOP
+ 339   676      0  LOAD_CONST         167 (167)
+ 340   678      1  POP_TOP
+ 341   680      0  LOAD_CONST         168 (168)
+ 342   682      1  POP_TOP
+ 343   684      0  LOAD_CONST         169 (169)
+ 344   686      1  POP_TOP
+ 345   688      0  LOAD_CONST         170 (170)
+ 346   690      1  POP_TOP
+ 347   692      0  LOAD_CONST         171 (171)
+ 348   694      1  POP_TOP
+ 349   696      0  LOAD_CONST         172 (172)
+ 350   698      1  POP_TOP
+ 351   700      0  LOAD_CONST         173 (173)
+ 352   702      1  POP_TOP
+ 353   704      0  LOAD_CONST         174 (174)
+ 354   706      1  POP_TOP
+ 355   708      0  LOAD_CONST         175 (175)
+ 356   710      1  POP_TOP
+ 357   712      0  LOAD_CONST         176 (176)
+ 358   714      1  POP_TOP
+ 359   716      0  LOAD_CONST         177 (177)
+ 360   718      1  POP_TOP
+ 361   720      0  LOAD_CONST         178 (178)
+ 362   722      1  POP_TOP
+ 363   724      0  LOAD_CONST         179 (179)
+ 364   726      1  POP_TOP
+ 365   728      0  LOAD_CONST         180 (180)
+ 366   730      1  POP_TOP
+ 367   732      0  LOAD_CONST         181 (181)
+ 368   734      1  POP_TOP
+ 369   736      0  LOAD_CONST         182 (182)
+ 370   738      1  POP_TOP
+ 371   740      0  LOAD_CONST         183 (183)
+ 372   742      1  POP_TOP
+ 373   744      0  LOAD_CONST         184 (184)
+ 374   746      1  POP_TOP
+ 375   748      0  LOAD_CONST         185 (185)
+ 376   750      1  POP_TOP
+ 377   752      0  LOAD_CONST         186 (186)
+ 378   754      1  POP_TOP
+ 379   756      0  LOAD_CONST         187 (187)
+ 380   758      1  POP_TOP
+ 381   760      0  LOAD_CONST         188 (188)
+ 382   762      1  POP_TOP
+ 383   764      0  LOAD_CONST         189 (189)
+ 384   766      1  POP_TOP
+ 385   768      0  LOAD_CONST         190 (190)
+ 386   770      1  POP_TOP
+ 387   772      0  LOAD_CONST         191 (191)
+ 388   774      1  POP_TOP
+ 389   776      0  LOAD_CONST         192 (192)
+ 390   778      1  POP_TOP
+ 391   780      0  LOAD_CONST         193 (193)
+ 392   782      1  POP_TOP
+ 393   784      0  LOAD_CONST         194 (194)
+ 394   786      1  POP_TOP
+ 395   788      0  LOAD_CONST         195 (195)
+ 396   790      1  POP_TOP
+ 397   792      0  LOAD_CONST         196 (196)
+ 398   794      1  POP_TOP
+ 399   796      0  LOAD_CONST         197 (197)
+ 400   798      1  POP_TOP
+ 401   800      0  LOAD_CONST         198 (198)
+ 402   802      1  POP_TOP
+ 403   804      0  LOAD_CONST         199 (199)
+ 404   806      1  POP_TOP
+ 405   808      0  LOAD_CONST         200 (200)
+ 406   810      1  POP_TOP
+ 407   812      0  LOAD_CONST         201 (201)
+ 408   814      1  POP_TOP
+ 409   816      0  LOAD_CONST         202 (202)
+ 410   818      1  POP_TOP
+ 411   820      0  LOAD_CONST         203 (203)
+ 412   822      1  POP_TOP
+ 413   824      0  LOAD_CONST         204 (204)
+ 414   826      1  POP_TOP
+ 415   828      0  LOAD_CONST         205 (205)
+ 416   830      1  POP_TOP
+ 417   832      0  LOAD_CONST         206 (206)
+ 418   834      1  POP_TOP
+ 419   836      0  LOAD_CONST         207 (207)
+ 420   838      1  POP_TOP
+ 421   840      0  LOAD_CONST         208 (208)
+ 422   842      1  POP_TOP
+ 423   844      0  LOAD_CONST         209 (209)
+ 424   846      1  POP_TOP
+ 425   848      0  LOAD_CONST         210 (210)
+ 426   850      1  POP_TOP
+ 427   852      0  LOAD_CONST         211 (211)
+ 428   854      1  POP_TOP
+ 429   856      0  LOAD_CONST         212 (212)
+ 430   858      1  POP_TOP
+ 431   860      0  LOAD_CONST         213 (213)
+ 432   862      1  POP_TOP
+ 433   864      0  LOAD_CONST         214 (214)
+ 434   866      1  POP_TOP
+ 435   868      0  LOAD_CONST         215 (215)
+ 436   870      1  POP_TOP
+ 437   872      0  LOAD_CONST         216 (216)
+ 438   874      1  POP_TOP
+ 439   876      0  LOAD_CONST         217 (217)
+ 440   878      1  POP_TOP
+ 441   880      0  LOAD_CONST         218 (218)
+ 442   882      1  POP_TOP
+ 443   884      0  LOAD_CONST         219 (219)
+ 444   886      1  POP_TOP
+ 445   888      0  LOAD_CONST         220 (220)
+ 446   890      1  POP_TOP
+ 447   892      0  LOAD_CONST         221 (221)
+ 448   894      1  POP_TOP
+ 449   896      0  LOAD_CONST         222 (222)
+ 450   898      1  POP_TOP
+ 451   900      0  LOAD_CONST         223 (223)
+ 452   902      1  POP_TOP
+ 453   904      0  LOAD_CONST         224 (224)
+ 454   906      1  POP_TOP
+ 455   908      0  LOAD_CONST         225 (225)
+ 456   910      1  POP_TOP
+ 457   912      0  LOAD_CONST         226 (226)
+ 458   914      1  POP_TOP
+ 459   916      0  LOAD_CONST         227 (227)
+ 460   918      1  POP_TOP
+ 461   920      0  LOAD_CONST         228 (228)
+ 462   922      1  POP_TOP
+ 463   924      0  LOAD_CONST         229 (229)
+ 464   926      1  POP_TOP
+ 465   928      0  LOAD_CONST         230 (230)
+ 466   930      1  POP_TOP
+ 467   932      0  LOAD_CONST         231 (231)
+ 468   934      1  POP_TOP
+ 469   936      0  LOAD_CONST         232 (232)
+ 470   938      1  POP_TOP
+ 471   940      0  LOAD_CONST         233 (233)
+ 472   942      1  POP_TOP
+ 473   944      0  LOAD_CONST         234 (234)
+ 474   946      1  POP_TOP
+ 475   948      0  LOAD_CONST         235 (235)
+ 476   950      1  POP_TOP
+ 477   952      0  LOAD_CONST         236 (236)
+ 478   954      1  POP_TOP
+ 479   956      0  LOAD_CONST         237 (237)
+ 480   958      1  POP_TOP
+ 481   960      0  LOAD_CONST         238 (238)
+ 482   962      1  POP_TOP
+ 483   964      0  LOAD_CONST         239 (239)
+ 484   966      1  POP_TOP
+ 485   968      0  LOAD_CONST         240 (240)
+ 486   970      1  POP_TOP
+ 487   972      0  LOAD_CONST         241 (241)
+ 488   974      1  POP_TOP
+ 489   976      0  LOAD_CONST         242 (242)
+ 490   978      1  POP_TOP
+ 491   980      0  LOAD_CONST         243 (243)
+ 492   982      1  POP_TOP
+ 493   984      0  LOAD_CONST         244 (244)
+ 494   986      1  POP_TOP
+ 495   988      0  LOAD_CONST         245 (245)
+ 496   990      1  POP_TOP
+ 497   992      0  LOAD_CONST         246 (246)
+ 498   994      1  POP_TOP
+ 499   996      0  LOAD_CONST         247 (247)
+ 500   998      1  POP_TOP
+ 501  1000      0  LOAD_CONST         248 (248)
+ 502  1002      1  POP_TOP
+ 503  1004      0  LOAD_CONST         249 (249)
+ 504  1006      1  POP_TOP
+ 505  1008      0  LOAD_CONST         250 (250)
+ 506  1010      1  POP_TOP
+ 507  1012      0  LOAD_CONST         251 (251)
+ 508  1014      1  POP_TOP
+ 509  1016      0  LOAD_CONST         252 (252)
+ 510  1018      1  POP_TOP
+ 511  1020      0  LOAD_CONST         253 (253)
+ 512  1022      1  POP_TOP
+ 513  1024      0  LOAD_CONST         254 (254)
+ 514  1026      1  POP_TOP
+ 515  1028      0  LOAD_CONST         255 (255)
+ 516  1030      1  POP_TOP
+ 517  1032      0  LOAD_CONST         256 (256)
+ 518  1036      1  POP_TOP
+ 519  1038      0  LOAD_CONST         257 (257)
+ 520  1042      1  POP_TOP
+ 521  1044      0  LOAD_CONST         258 (258)
+ 522  1048      1  POP_TOP
+ 523  1050      0  LOAD_CONST         259 (259)
+ 524  1054      1  POP_TOP
+ 525  1056      0  LOAD_CONST         260 (260)
+ 526  1060      1  POP_TOP
+ 527  1062      0  LOAD_CONST         261 (261)
+ 528  1066      1  POP_TOP
+ 529  1068      0  LOAD_CONST         262 (262)
+ 530  1072      1  POP_TOP
+ 531  1074      0  LOAD_CONST         263 (263)
+ 532  1078      1  POP_TOP
+ 533  1080      0  LOAD_CONST         264 (264)
+ 534  1084      1  POP_TOP
+ 535  1086      0  LOAD_CONST         265 (265)
+ 536  1090      1  POP_TOP
+ 537  1092      0  LOAD_CONST         266 (266)
+ 538  1096      1  POP_TOP
+ 539  1098      0  LOAD_CONST         267 (267)
+ 540  1102      1  POP_TOP
+ 541  1104      0  LOAD_CONST         268 (268)
+ 542  1108      1  POP_TOP
+ 543  1110      0  LOAD_CONST         269 (269)
+ 544  1114      1  POP_TOP
+ 545  1116      0  LOAD_CONST         270 (270)
+ 546  1120      1  POP_TOP
+ 547  1122      0  LOAD_CONST         271 (271)
+ 548  1126      1  POP_TOP
+ 549  1128      0  LOAD_CONST         272 (272)
+ 550  1132      1  POP_TOP
+ 551  1134      0  LOAD_CONST         273 (273)
+ 552  1138      1  POP_TOP
+ 553  1140      0  LOAD_CONST         274 (274)
+ 554  1144      1  POP_TOP
+ 555  1146      0  LOAD_CONST         275 (275)
+ 556  1150      1  POP_TOP
+ 557  1152      0  LOAD_CONST         276 (276)
+ 558  1156      1  POP_TOP
+ 559  1158      0  LOAD_CONST         277 (277)
+ 560  1162      1  POP_TOP
+ 561  1164      0  LOAD_CONST         278 (278)
+ 562  1168      1  POP_TOP
+ 563  1170      0  LOAD_CONST         279 (279)
+ 564  1174      1  POP_TOP
+ 565  1176      0  LOAD_CONST         280 (280)
+ 566  1180      1  POP_TOP
+ 567  1182      0  LOAD_CONST         281 (281)
+ 568  1186      1  POP_TOP
+ 569  1188      0  LOAD_CONST         282 (282)
+ 570  1192      1  POP_TOP
+ 571  1194      0  LOAD_CONST         283 (283)
+ 572  1198      1  POP_TOP
+ 573  1200      0  LOAD_CONST         284 (284)
+ 574  1204      1  POP_TOP
+ 575  1206      0  LOAD_CONST         285 (285)
+ 576  1210      1  POP_TOP
+ 577  1212      0  LOAD_CONST         286 (286)
+ 578  1216      1  POP_TOP
+ 579  1218      0  LOAD_CONST         287 (287)
+ 580  1222      1  POP_TOP
+ 581  1224      0  LOAD_CONST         288 (288)
+ 582  1228      1  POP_TOP
+ 583  1230      0  LOAD_CONST         289 (289)
+ 584  1234      1  POP_TOP
+ 585  1236      0  LOAD_CONST         290 (290)
+ 586  1240      1  POP_TOP
+ 587  1242      0  LOAD_CONST         291 (291)
+ 588  1246      1  POP_TOP
+ 589  1248      0  LOAD_CONST         292 (292)
+ 590  1252      1  POP_TOP
+ 591  1254      0  LOAD_CONST         293 (293)
+ 592  1258      1  POP_TOP
+ 593  1260      0  LOAD_CONST         294 (294)
+ 594  1264      1  POP_TOP
+ 595  1266      0  LOAD_CONST         295 (295)
+ 596  1270      1  POP_TOP
+ 597  1272      0  LOAD_CONST         296 (296)
+ 598  1276      1  POP_TOP
+ 599  1278      0  LOAD_CONST         297 (297)
+ 600  1282      1  POP_TOP
+ 601  1284      0  LOAD_CONST         298 (298)
+ 602  1288      1  POP_TOP
+ 603  1290      0  LOAD_CONST         299 (299)
+ 604  1294      1  POP_TOP
+ 605  1296      0  JUMP_BACKWARD      650 (to 0)
+ 606  1300      0  LOAD_CONST         300 ('the end')
+ 607  1304      1  RETURN_VALUE
+1306 bytes, 301 constants, 1 name, stack size 1
