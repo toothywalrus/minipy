@@ -1,4 +1,9 @@
-/* The evaluator: run a syntax tree by walking it.
+/* The tree walker: run a syntax tree by walking it.
+ *
+ * Programs run as bytecode now (vm.h). The walker is still here for the
+ * traces of the earlier lessons, and to compare the two (--walk); what
+ * they share, the checks before a program runs and the functions it can
+ * call, is declared at the end.
  *
  * Every value is an object (object.h): an int, a float, a str, a list, a
  * tuple, a bool, None, NotImplemented or a type. eval() returns a new reference, which the
@@ -79,6 +84,27 @@ bool eval_check(Eval *ev, const Module *m);     /* false, with ev->error set */
 bool eval_module(Eval *ev, const Module *m);    /* false on a runtime error */
 void eval_free(Eval *ev);    /* releases the variables' references */
 void eval_clear_interned(void); /* frees the names, after the last collection */
+
+/* A function of gc's or sys's, with the number of arguments it takes. */
+typedef struct {
+    const char *module, *name;
+    int min_args, max_args;
+} ModuleFunction;
+
+#define NMODULE_FUNCTIONS 11
+extern const ModuleFunction module_functions[NMODULE_FUNCTIONS];
+
+/* What both ways to run a program call, on arguments already evaluated.
+   Each returns a new reference, or NULL with the error set for err_take().
+   The arguments stay the caller's, except eval_print()'s when it is given
+   a node. eval_builtin() returns a borrowed reference, or NULL for a name
+   that is not a builtin type or NotImplemented. */
+Object *eval_builtin(const char *name);
+Object *eval_print(Eval *ev, const Expr *call, Object **values, int nvalues);
+Object *eval_call_one(const char *name, Object *a);     /* len, str, repr, hash */
+Object *eval_list_method(Object *list, const char *name, Object **args, int n);
+Object *eval_module_function(const ModuleFunction *mf, Object **args, int n);
+void eval_fail(Eval *ev, Pos pos);      /* report the error that is set, here */
 
 /* The variables, for the tracers: in the order the dict keeps them (first
    assignment, a deleted one moving to the end if assigned again). *pos

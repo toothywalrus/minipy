@@ -29,7 +29,8 @@ MODES = {".expr": "--trace-expr", ".stmt": "--trace-stmt", ".decide": "--trace-d
          ".int": "--trace-int", ".str": "--trace-str",
          ".list": "--trace-list", ".dict": "--trace-dict",
          ".names": "--trace-names", ".gc": "--trace-gc", ".collect": "--trace-collect",
-         ".gens": "--trace-gens", ".pool": "--trace-pool"}
+         ".gens": "--trace-gens", ".pool": "--trace-pool", ".vm": "--trace-vm",
+         ".compile": "--trace-compile"}
 
 
 def main():
@@ -48,6 +49,13 @@ def main():
             print(f"{base}.err: no error any more; remove it")
     for path in sorted(glob.glob("tests/asm/*.asm")):
         run = subprocess.run([exe, "--asm", path], capture_output=True)
+        with open(path[:-4] + ".out", "wb") as f:
+            f.write(run.stdout)
+        if run.stderr:
+            with open(path[:-4] + ".err", "wb") as f:
+                f.write(run.stderr)
+    for path in sorted(glob.glob("tests/run-asm/*.asm")):
+        run = subprocess.run([exe, "--run-asm", path], capture_output=True)
         with open(path[:-4] + ".out", "wb") as f:
             f.write(run.stdout)
         if run.stderr:

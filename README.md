@@ -6,8 +6,11 @@ time alongside the course "Building a Python in C" at
 `lesson-01`, `lesson-02`, and so on. A fix to an old lesson gets a new tag
 (`lesson-01.1`); tags never move.
 
-At `lesson-19` minipy runs programs. A tokenizer and a parser turn a file
-of statements into a syntax tree, and a tree-walking evaluator runs it.
+At `lesson-22` minipy runs programs. A tokenizer and a parser turn a file
+of statements into a syntax tree, a compiler turns the tree into bytecode,
+and an evaluation loop runs that on a stack of values. (The tree-walking
+evaluator of the earlier lessons is still there, for their traces and to
+compare with: `minipy --walk`.)
 Every value is an object with a reference count and a type pointer: ints
 of any size, floats, strs, lists, tuples, dicts, `True` and `False`, `None`, `NotImplemented`,
 and the types themselves. Operators, comparisons and truth are found in slots on
@@ -67,6 +70,13 @@ skip. It has been built and tested with Apple clang 21.0.0 on macOS only.
 ./minipy --trace-pool examples/pool.py        # the allocator's pools and blocks
 ./minipy --alloc-stats examples/pool.py       # what the allocator asked of the system
 MINIPY_MALLOC=malloc ./minipy examples/pool.py  # every object from malloc()
+./minipy --dis examples/down.py               # the bytecode it compiles to
+./minipy --codegen examples/down.py           # the compiler's list, before assembly
+./minipy --trace-vm examples/down.py          # each instruction and the stack, as JSON
+./minipy --trace-compile examples/down.py     # each instruction the compiler writes
+./minipy --walk examples/down.py              # run the tree instead of bytecode
+./minipy --asm examples/countdown.asm         # assemble hand-written instructions
+./minipy --run-asm examples/countdown.asm     # and run them
 ./minipy --tokens examples/indent.py          # one token per line
 ./minipy --trace examples/indent.py           # the tokenizer's steps as JSON
 ./minipy --ast examples/precedence.py         # the syntax tree
@@ -96,7 +106,7 @@ makes about what comes next (in `statement()`, `simple_stmt()`, `atom()`,
 `primary()` and `arguments()`): the token it was at, the tokens it looked
 at, and what it chose. `--trace-decide` writes the same as JSON frames.
 
-## What the evaluator runs
+## What minipy runs
 
 `minipy FILE.py` parses the file, checks that the evaluator can run all of
 it, and runs it. The check comes first, so a program that uses something
@@ -468,6 +478,28 @@ calls. `--trace-pool` writes one JSON frame before the program and one
 after each top-level statement: each pool in use with its blocks, the
 object in each or `free`, and its free list. The debug build's objects
 are 24 bytes larger, so its pools differ.
+
+## Bytecode
+
+`src/opcode.h` has the instructions, with CPython 3.15's names and numbers
+and their effect on the stack; `make compare-opcodes` checks the table
+against `dis`. `src/code.c` is the code object: `assemble()` turns a list
+of instructions with labels into two-byte code units, works out the
+distances of the jumps and the depth of the stack before every
+instruction, and refuses code whose stack would underflow or have two
+depths in one place. `src/asm.c` reads such a list from a text file.
+
+`src/compile.c` follows CPython's `Python/codegen.c` and writes the same
+instructions, with the same arguments and positions: `make
+compare-codegen` compares them for every test program and for random
+ones. CPython's optimizer, the step after that, is left out, so
+`python3 -m dis` shows shorter code.
+
+`src/vm.c` is the loop: a switch with a case for each opcode. Built-in
+functions, methods and the modules `gc` and `sys` are objects inside it,
+since the stack holds nothing else, but a program still cannot use one as
+a value. `make compare-walk` runs every test program as bytecode and by
+walking the tree.
 
 ## The cycle collector
 

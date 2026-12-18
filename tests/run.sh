@@ -21,7 +21,8 @@
 #   NAME.out   the expected listing
 #   NAME.err   as above
 #
-# and tests/dis/NAME.py with `minipy --dis` (NAME.out), and each
+# tests/dis/NAME.py with `minipy --dis` (NAME.out) and tests/run-asm/NAME.asm
+# with `minipy --run-asm` (NAME.out, NAME.err), and each
 # tests/run/NAME.py again with `minipy --refs NAME.py`, whose last line must
 # say that no object is left alive and that every static object is back to
 # its starting reference count, whether the program ended normally or not.
@@ -93,6 +94,7 @@ run_cases --ast tests/parse ast
 run_cases "" tests/run out
 run_cases --asm tests/asm out asm
 run_cases --dis tests/dis out
+run_cases --run-asm tests/run-asm out asm
 
 for f in tests/run/*.py; do
     "$MINIPY" --refs "$f" > /dev/null 2> "$tmp/err"
@@ -139,6 +141,8 @@ for t in tests/traces/*.json; do
         *.gc) mode=--trace-gc; name=${name%.gc} ;;
         *.collect) mode=--trace-collect; name=${name%.collect} ;;
         *.gens) mode=--trace-gens; name=${name%.gens} ;;
+        *.vm) mode=--trace-vm; name=${name%.vm} ;;
+        *.compile) mode=--trace-compile; name=${name%.compile} ;;
         *.pool)
             # The trace is the release build's, with the pools: the debug
             # build's objects carry three more header fields and land in

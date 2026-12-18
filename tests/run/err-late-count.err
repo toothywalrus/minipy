@@ -1,0 +1,1 @@
+tests/run/err-late-count.py:2:7: error: TypeError: len() takes exactly one argument (2 given)

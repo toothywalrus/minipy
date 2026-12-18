@@ -1,9 +1,10 @@
 /* minipy: a small Python, written in C one piece at a time.
  *
- * At lesson 21 it runs programs whose values are objects: ints of any size,
+ * At lesson 22 it runs programs whose values are objects: ints of any size,
  * floats, strs, lists, tuples, dicts, bools, None and types, with operators
  * found in the types' slots.
- *   minipy file.py                run the program
+ *   minipy file.py                run the program: compile it and run the bytecode
+ *   minipy --walk file.py         run it by walking the tree, as before lesson 22
  *   minipy --refs file.py         run it, then report the objects left alive
  *   minipy --gc-stats file.py     run it, then report the cycle collector's work
  *   minipy --trace-eval file.py   the evaluator's steps as JSON
@@ -21,7 +22,9 @@
  *   minipy --trace-pool file.py   the allocator's pools and their blocks
  * It can turn a list of instructions into a code object and list that:
  *   minipy --asm file.asm         the code object's instructions
- * and compile a program into one, though nothing runs it yet:
+ *   minipy --run-asm file.asm     run it
+ *   minipy --trace-vm file.py     each instruction and the stack, as JSON
+ * and compile a program into one:
  *   minipy --dis file.py          the compiled program
  *   minipy --codegen file.py      the compiler's list before assembly
  *   minipy --trace-compile file.py  the same, one instruction at a time, as JSON
@@ -64,6 +67,8 @@
 #include "eval.h"
 #include "tokenizer.h"
 #include "trace.h"
+#include "vm.h"
+#include "vtrace.h"
 
 /* The file's bytes, with "\r\n" read as "\n", a final '\n' added if it was
    missing, and a NUL after that. */
@@ -170,6 +175,10 @@ static int usage(void)
           "       minipy --alloc-stats FILE.py\n"
           "       minipy --trace-pool FILE.py\n"
           "       minipy --asm FILE.asm\n"
+          "       minipy --walk FILE.py\n"
+          "       minipy --walk-refs FILE.py\n"
+          "       minipy --run-asm FILE.asm\n"
+          "       minipy --trace-vm FILE.py\n"
           "       minipy --dis FILE.py\n"
           "       minipy --codegen FILE.py\n"
           "       minipy --trace-compile FILE.py\n"
@@ -181,7 +190,7 @@ static int usage(void)
           "       minipy --trace-stmt FILE.py\n"
           "       minipy --decisions FILE.py\n"
           "       minipy --trace-decide FILE.py\n"
-          "This is minipy at lesson 21: the compiler.\n", stderr);
+          "This is minipy at lesson 22: the evaluation loop.\n", stderr);
     return 2;
 }
 
@@ -259,7 +268,7 @@ static int parse(const char *path, char *src, int len, bool implicit_newline,
     return p.error ? 1 : 0;
 }
 
-typedef enum { RUN_PLAIN, RUN_REFS, RUN_TRACE_EVAL, RUN_TRACE_HEAP, RUN_TRACE_OPS,
+typedef enum { RUN_PLAIN, RUN_REFS, RUN_WALK, RUN_WALK_REFS, RUN_TRACE_VM, RUN_TRACE_EVAL, RUN_TRACE_HEAP, RUN_TRACE_OPS,
                RUN_TRACE_INT, RUN_TRACE_STR,
                RUN_TRACE_LIST, RUN_TRACE_DICT, RUN_TRACE_NAMES, RUN_TRACE_GC,
                RUN_TRACE_COLLECT, RUN_GC_STATS, RUN_TRACE_GENS, RUN_ALLOC_STATS,
@@ -276,8 +285,15 @@ static void gc_stats_report(FILE *out)
                 gc_stats[i].collected);
 }
 
-/* Run the program: parse it, check that the evaluator can run all of it,
-   then run it. */
+/* The modes that run bytecode; the other traces follow the tree walker. */
+static bool runs_bytecode(RunMode mode)
+{
+    return mode == RUN_PLAIN || mode == RUN_REFS || mode == RUN_TRACE_VM ||
+           mode == RUN_GC_STATS || mode == RUN_ALLOC_STATS;
+}
+
+/* Run the program: parse it, check that minipy can run all of it, then
+   compile it and run the code, or walk the tree. */
 static int run(const char *path, char *src, int len, bool implicit_newline, RunMode mode)
 {
     Tokenizer t;
@@ -303,7 +319,7 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
     if (!m) {
         fprintf(stderr, "%s:%d:%d: error: %s\n", path, p.error_line, p.error_col + 1, p.error);
         arena_free(&arena);
-        if (mode == RUN_REFS)
+        if (mode == RUN_REFS || mode == RUN_WALK_REFS)
             refs_report(stderr);
         return 1;
     }
@@ -378,7 +394,22 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
             ev.hook = htrace_step;
             ev.hook_ctx = &htr;
         }
-        eval_module(&ev, m);
+        if (runs_bytecode(mode)) {
+            Code code;
+            VTrace vtr;
+            code_init(&code);
+            compile_module(&code, m, ev.imports, NULL, NULL, NULL);
+            if (mode == RUN_TRACE_VM) {
+                vtrace_begin(&vtr, stdout, src, &code);
+                ev.out = NULL;
+            }
+            vm_run(&ev, &code, mode == RUN_TRACE_VM ? vtrace_step : NULL, &vtr);
+            if (mode == RUN_TRACE_VM)
+                vtrace_end(&vtr, &ev);
+            code_free(&code);
+        } else {
+            eval_module(&ev, m);
+        }
         if (mode == RUN_TRACE_EVAL) {
             etrace_end(&etr, &ev);
             ev.hook = NULL;
@@ -434,15 +465,16 @@ static int run(const char *path, char *src, int len, bool implicit_newline, RunM
         ntrace_end(&ntr);
     eval_clear_interned();
     arena_free(&arena);
-    if (mode == RUN_REFS)
+    if (mode == RUN_REFS || mode == RUN_WALK_REFS)
         refs_report(stderr);
     if (mode == RUN_ALLOC_STATS)
         alloc_stats_report(stderr);
     return status;
 }
 
-/* --asm: assemble a list of instructions and list the code object. */
-static int assembler(const char *path, const char *src)
+/* --asm: assemble a list of instructions and list the code object.
+   --run-asm: run it. */
+static int assembler(const char *path, const char *src, bool run_it)
 {
     Code code;
     const char *error;
@@ -450,12 +482,22 @@ static int assembler(const char *path, const char *src)
     objects_init();
     code_init(&code);
     bool ok = asm_text(&code, src, &error, &line);
-    if (ok)
+    if (ok && !run_it)
         code_dis(stdout, &code);
-    fflush(stdout);
     if (!ok)
         fprintf(stderr, "%s:%d: error: %s\n", path, line, error);
+    if (ok && run_it) {
+        Eval ev;
+        eval_init(&ev, stdout);
+        ok = vm_run(&ev, &code, NULL, NULL);
+        fflush(stdout);
+        if (!ok)
+            fprintf(stderr, "%s:%d: error: %s\n", path, ev.error_line, ev.error);
+        eval_free(&ev);
+    }
+    fflush(stdout);
     code_free(&code);
+    gc_collect();
     eval_clear_interned();
     return ok ? 0 : 1;
 }
@@ -532,6 +574,8 @@ int main(int argc, char **argv)
     bool alloc_stats = strcmp(mode, "--alloc-stats") == 0;
     bool trace_pool = strcmp(mode, "--trace-pool") == 0;
     bool asm_mode = strcmp(mode, "--asm") == 0;
+    bool walk = strcmp(mode, "--walk") == 0, walk_refs = strcmp(mode, "--walk-refs") == 0;
+    bool trace_vm = strcmp(mode, "--trace-vm") == 0, run_asm = strcmp(mode, "--run-asm") == 0;
     bool trace_compile = strcmp(mode, "--trace-compile") == 0;
     bool dis = strcmp(mode, "--dis") == 0, codegen = strcmp(mode, "--codegen") == 0;
     bool tokens = strcmp(mode, "--tokens") == 0;
@@ -542,7 +586,8 @@ int main(int argc, char **argv)
     if (!tokens && !trace && !parser && !trace_eval && !refs && !trace_heap && !trace_ops &&
         !trace_int && !trace_str && !trace_list && !trace_dict && !trace_names && !trace_gc &&
         !trace_collect && !stats && !trace_gens && !alloc_stats && !trace_pool && !asm_mode &&
-        !dis && !codegen && !trace_compile)
+        !dis && !codegen && !trace_compile && !walk &&
+        !walk_refs && !trace_vm && !run_asm)
         return usage();
 
     const char *path = argv[2];
@@ -566,7 +611,10 @@ int main(int argc, char **argv)
                  : trace_gens ? run(path, src, len, implicit_newline, RUN_TRACE_GENS)
                  : alloc_stats ? run(path, src, len, implicit_newline, RUN_ALLOC_STATS)
                  : trace_pool ? run(path, src, len, implicit_newline, RUN_TRACE_POOL)
-                 : asm_mode ? assembler(path, src)
+                 : walk ? run(path, src, len, implicit_newline, RUN_WALK)
+                 : walk_refs ? run(path, src, len, implicit_newline, RUN_WALK_REFS)
+                 : trace_vm ? run(path, src, len, implicit_newline, RUN_TRACE_VM)
+                 : asm_mode || run_asm ? assembler(path, src, run_asm)
                  : dis || codegen || trace_compile
                      ? compiler(path, src, len, implicit_newline, codegen, trace_compile)
                  : parser ? parse(path, src, len, implicit_newline, mode)

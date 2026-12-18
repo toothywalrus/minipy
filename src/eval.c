@@ -237,12 +237,7 @@ static bool is_method_call(const Expr *e)
    not objects yet, so a call is recognized by its shape, as the methods
    are, and only these names, with this many arguments, get through
    eval_check(). */
-typedef struct {
-    const char *module, *name;
-    int min_args, max_args;
-} ModuleFunction;
-
-static const ModuleFunction module_functions[] = {
+const ModuleFunction module_functions[NMODULE_FUNCTIONS] = {
     { "gc", "collect", 0, 1 }, { "gc", "get_count", 0, 0 }, { "gc", "get_threshold", 0, 0 },
     { "gc", "set_threshold", 1, 3 }, { "gc", "enable", 0, 0 }, { "gc", "disable", 0, 0 },
     { "gc", "isenabled", 0, 0 },
@@ -273,7 +268,7 @@ static const ModuleFunction *module_call(const Expr *e)
     if (m->kind != Name_kind || module_index(m->v.Name.id) < 0)
         return NULL;
     const char *attr = e->v.Call.func->v.Attribute.attr;
-    for (size_t i = 0; i < sizeof module_functions / sizeof module_functions[0]; i++)
+    for (size_t i = 0; i < NMODULE_FUNCTIONS; i++)
         if (strcmp(m->v.Name.id, module_functions[i].module) == 0 &&
             strcmp(attr, module_functions[i].name) == 0)
             return &module_functions[i];
@@ -561,7 +556,7 @@ static bool delete_name(Eval *ev, const Expr *target)
 
 /* The names a program can use without assigning them: the types, and
    NotImplemented. */
-static Object *builtin(const char *name)
+Object *eval_builtin(const char *name)
 {
     if (strcmp(name, "int") == 0)
         return &Int_Type.base;
@@ -610,6 +605,11 @@ static Object *raise(Eval *ev, Pos pos)
     return NULL;
 }
 
+void eval_fail(Eval *ev, Pos pos)
+{
+    raise(ev, pos);
+}
+
 static Object *binop(Eval *ev, Pos pos, Operator op, bool inplace, Object *a, Object *b)
 {
     char name[4];
@@ -651,18 +651,17 @@ static bool truth(Eval *ev, Pos pos, Object *v, bool *out)
 
 static Object *eval(Eval *ev, const Expr *e);
 
-/* print(a, b): every argument is evaluated first, then str() of each is
-   written as UTF-8, separated by spaces. Returns None, like Python's. */
-static Object *print(Eval *ev, const Expr *call)
+/* The expressions' values, left to right, in an array the caller frees;
+   NULL if one failed. */
+static Object **eval_all(Eval *ev, ExprList l)
 {
-    ExprList args = call->v.Call.args;
-    Object **values = malloc(sizeof *values * (size_t)(args.n ? args.n : 1));
+    Object **values = malloc(sizeof *values * (size_t)(l.n ? l.n : 1));
     if (!values) {
         perror("minipy");
         exit(2);
     }
-    for (int i = 0; i < args.n; i++) {
-        values[i] = eval(ev, args.items[i]);
+    for (int i = 0; i < l.n; i++) {
+        values[i] = eval(ev, l.items[i]);
         if (!values[i]) {
             while (i-- > 0)
                 decref(values[i]);
@@ -670,6 +669,15 @@ static Object *print(Eval *ev, const Expr *call)
             return NULL;
         }
     }
+    return values;
+}
+
+/* print(a, b): str() of each argument written as UTF-8, separated by
+   spaces. Returns None, like Python's. The tree walker passes the call's
+   node, and with it the references to the arguments, each given back once
+   it is printed. */
+Object *eval_print(Eval *ev, const Expr *call, Object **values, int nvalues)
+{
     /* One argument at a time, the separator first, as CPython writes
        them: one that fails (an int past 4300 digits, a str holding a
        surrogate) stops print() with what came before it already
@@ -678,7 +686,7 @@ static Object *print(Eval *ev, const Expr *call)
     int n = 0;
     bool ok = true;
     line[0] = '\0';
-    for (int i = 0; i < args.n; i++) {
+    for (int i = 0; i < nvalues; i++) {
         char *text = NULL;
         int64_t len = 0;
         if (ok) {
@@ -703,19 +711,30 @@ static Object *print(Eval *ev, const Expr *call)
         if (text && n < (int)sizeof line)   /* the trace's copy may be cut short */
             n += snprintf(line + n, sizeof line - (size_t)n, "%s%s", i ? " " : "", text);
         free(text);
-        decref(values[i]);
+        if (call)
+            decref(values[i]);
     }
-    free(values);
     if (!ok)
-        return raise(ev, call->pos);
+        return NULL;
     if (ev->out)
         fputc('\n', ev->out);
-    step(ev, (EStep){ .kind = ESTEP_PRINT, .expr = call, .text = line });
+    if (call)
+        step(ev, (EStep){ .kind = ESTEP_PRINT, .expr = call, .text = line });
     return incref(None);
 }
 
+static Object *print(Eval *ev, const Expr *call)
+{
+    Object **values = eval_all(ev, call->v.Call.args);
+    if (!values)
+        return NULL;
+    Object *r = eval_print(ev, call, values, call->v.Call.args.n);
+    free(values);
+    return r ? r : raise(ev, call->pos);
+}
+
 /* len(), str(), repr() and hash() of one argument, already evaluated. */
-static Object *call_builtin(const char *name, Object *a)
+Object *eval_call_one(const char *name, Object *a)
 {
     if (strcmp(name, "type") == 0)
         return incref(&a->type->base);
@@ -735,6 +754,20 @@ static Object *call_builtin(const char *name, Object *a)
     return int_new(n);
 }
 
+Object *eval_list_method(Object *list, const char *name, Object **args, int n)
+{
+    if (strcmp(name, "append") == 0) {
+        if (n == 1)
+            return list_append(list, args[0]);
+        err_format("TypeError: list.append() takes exactly one argument (%d given)", n);
+        return NULL;
+    }
+    if (n <= 1)
+        return list_pop(list, n == 1, n == 1 ? args[0] : NULL);
+    err_format("TypeError: pop expected at most 1 argument, got %d", n);
+    return NULL;
+}
+
 /* xs.append(v), xs.pop(), xs.pop(i), in CPython's order: the object,
    then looking the method up (which fails on anything but a list: only a
    list has these methods), then the arguments, then the call, which
@@ -743,7 +776,6 @@ static Object *method_call(Eval *ev, const Expr *e)
 {
     const char *attr = e->v.Call.func->v.Attribute.attr;
     ExprList args = e->v.Call.args;
-    bool append = strcmp(attr, "append") == 0;
     Object *o = eval(ev, e->v.Call.func->v.Attribute.value), *r = NULL;
     if (!o)
         return NULL;
@@ -761,12 +793,7 @@ static Object *method_call(Eval *ev, const Expr *e)
     for (; n < args.n; n++)
         if (!(a[n] = eval(ev, args.items[n])))
             goto done;
-    if (append && n != 1)
-        err_format("TypeError: list.append() takes exactly one argument (%d given)", n);
-    else if (!append && n > 1)
-        err_format("TypeError: pop expected at most 1 argument, got %d", n);
-    else
-        r = append ? list_append(o, a[0]) : list_pop(o, n == 1, a[0]);
+    r = eval_list_method(o, attr, a, n);
     if (!r)
         raise(ev, e->pos);
 done:
@@ -828,26 +855,20 @@ static Object *dict_display(Eval *ev, const Expr *e)
 }
 
 /* An argument of a gc function that CPython converts to a C int. */
-static bool gc_int_arg(Eval *ev, const Expr *arg, int *out)
+static bool gc_int_arg(Object *a, int *out)
 {
-    Object *a = eval(ev, arg);
-    if (!a)
-        return false;
     int64_t v;
-    bool ok = false;
-    if (!is_int(a))
+    if (!is_int(a)) {
         err_format("TypeError: '%s' object cannot be interpreted as an integer",
                    a->type->name);
-    else if (!int_as_int64(a, &v) || v < INT32_MIN || v > INT32_MAX)
-        err_format("OverflowError: Python int too large to convert to C int");
-    else {
-        *out = (int)v;
-        ok = true;
+        return false;
     }
-    decref(a);
-    if (!ok)
-        raise(ev, arg->pos);
-    return ok;
+    if (!int_as_int64(a, &v) || v < INT32_MIN || v > INT32_MAX) {
+        err_format("OverflowError: Python int too large to convert to C int");
+        return false;
+    }
+    *out = (int)v;
+    return true;
 }
 
 static Object *ints_tuple(int64_t a, int64_t b, int64_t c)
@@ -856,31 +877,59 @@ static Object *ints_tuple(int64_t a, int64_t b, int64_t c)
     return tuple_from(items, 3);
 }
 
-/* gc.NAME(...), which eval_check() let through with the right number of
-   arguments. */
-/* sys's functions. Each takes one argument, a new reference from eval(),
-   which sys.getrefcount() counts, as CPython's does: the count is one
-   higher than the references the program holds. */
-static Object *sys_function(Eval *ev, const Expr *e, const char *name)
+/* sys's functions. Each takes one argument, and whoever calls holds a
+   reference to it, which sys.getrefcount() counts, as CPython's does: the
+   count is one higher than the references the program holds. */
+static Object *sys_function(const char *name, Object *a)
 {
-    Object *a = eval(ev, e->v.Call.args.items[0]), *r;
-    if (!a)
+    if (strcmp(name, "getrefcount") == 0)
+        return int_new(a->refcnt);
+    if (strcmp(name, "_is_immortal") == 0)
+        return bool_from(is_immortal(a));
+    if (!is_str(a)) {
+        err_format("TypeError: %s() argument must be str, not %s", name, a->type->name);
         return NULL;
-    if (strcmp(name, "getrefcount") == 0) {
-        r = int_new(a->refcnt);
-    } else if (strcmp(name, "_is_immortal") == 0) {
-        r = bool_from(is_immortal(a));
-    } else if (!is_str(a)) {
-        fail(ev, e->v.Call.args.items[0]->pos, "TypeError: %s() argument must be str, not %s",
-             name, a->type->name);
-        r = NULL;
-    } else if (strcmp(name, "intern") == 0) {
-        return str_intern(a, false);    /* takes the reference to a */
-    } else {
-        r = bool_from(((StrObject *)a)->interned != STR_NOT_INTERNED);
     }
-    decref(a);
-    return r;
+    if (strcmp(name, "intern") == 0)
+        return str_intern(incref(a), false);    /* takes a reference */
+    return bool_from(((StrObject *)a)->interned != STR_NOT_INTERNED);
+}
+
+/* gc.NAME(...) and sys.NAME(...), with a number of arguments that
+   eval_check() has checked. */
+Object *eval_module_function(const ModuleFunction *mf, Object **args, int n)
+{
+    if (strcmp(mf->module, "sys") == 0)
+        return sys_function(mf->name, args[0]);
+    const char *name = mf->name;
+    GCGeneration *g = gc_generations;
+    if (strcmp(name, "collect") == 0) {
+        int generation = NUM_GENERATIONS - 1;
+        if (n == 1 && !gc_int_arg(args[0], &generation))
+            return NULL;
+        if (generation < 0 || generation >= NUM_GENERATIONS) {
+            err_format("ValueError: invalid generation");
+            return NULL;
+        }
+        return int_new(gc_collect_generation(generation));
+    }
+    if (strcmp(name, "get_count") == 0)
+        return ints_tuple(g[0].count, g[1].count, g[2].count);
+    if (strcmp(name, "get_threshold") == 0)
+        return ints_tuple(g[0].threshold, g[1].threshold, g[2].threshold);
+    if (strcmp(name, "set_threshold") == 0) {
+        int t[3];
+        for (int i = 0; i < n; i++)
+            if (!gc_int_arg(args[i], &t[i]))
+                return NULL;
+        for (int i = 0; i < n; i++)
+            g[i].threshold = t[i];
+        return incref(None);
+    }
+    if (strcmp(name, "isenabled") == 0)
+        return bool_from(gc_enabled);
+    gc_enabled = strcmp(name, "enable") == 0;
+    return incref(None);
 }
 
 static Object *module_function(Eval *ev, const Expr *e, const ModuleFunction *mf)
@@ -889,39 +938,15 @@ static Object *module_function(Eval *ev, const Expr *e, const ModuleFunction *mf
         fail(ev, e->pos, "NameError: name '%s' is not defined", mf->module);
         return NULL;
     }
-    if (strcmp(mf->module, "sys") == 0)
-        return sys_function(ev, e, mf->name);
-    ExprList args = e->v.Call.args;
-    const char *name = mf->name;
-    GCGeneration *g = gc_generations;
-    if (strcmp(name, "collect") == 0) {
-        int generation = NUM_GENERATIONS - 1;
-        if (args.n == 1 && !gc_int_arg(ev, args.items[0], &generation))
-            return NULL;
-        if (generation < 0 || generation >= NUM_GENERATIONS) {
-            fail(ev, e->pos, "ValueError: invalid generation");
-            return NULL;
-        }
-        return int_new(gc_collect_generation(generation));
-    }
-    if (strcmp(name, "get_count") == 0)
-        return ints_tuple(g[0].count, g[1].count, g[2].count);
-    if (strcmp(name, "get_threshold") == 0) {
-        return ints_tuple(g[0].threshold, g[1].threshold, g[2].threshold);
-    }
-    if (strcmp(name, "set_threshold") == 0) {
-        int t[3];
-        for (int i = 0; i < args.n; i++)
-            if (!gc_int_arg(ev, args.items[i], &t[i]))
-                return NULL;
-        for (int i = 0; i < args.n; i++)
-            g[i].threshold = t[i];
-        return incref(None);
-    }
-    if (strcmp(name, "isenabled") == 0)
-        return bool_from(gc_enabled);
-    gc_enabled = strcmp(name, "enable") == 0;
-    return incref(None);
+    int n = e->v.Call.args.n;
+    Object **args = eval_all(ev, e->v.Call.args);
+    if (!args)
+        return NULL;
+    Object *r = eval_module_function(mf, args, n);
+    for (int i = 0; i < n; i++)
+        decref(args[i]);
+    free(args);
+    return r ? r : raise(ev, e->pos);
 }
 
 static Object *call(Eval *ev, const Expr *e)
@@ -944,7 +969,7 @@ static Object *call(Eval *ev, const Expr *e)
     Object *a = eval(ev, args.items[0]);
     if (!a)
         return NULL;
-    Object *r = call_builtin(name, a);
+    Object *r = eval_call_one(name, a);
     decref(a);
     return r ? r : raise(ev, e->pos);
 }
@@ -981,7 +1006,7 @@ static Object *eval_inner(Eval *ev, const Expr *e)
             return raise(ev, e->pos);
         if (v)
             return v;
-        Object *t = builtin(e->v.Name.id);
+        Object *t = eval_builtin(e->v.Name.id);
         if (t)
             return incref(t);
         fail(ev, e->pos, "NameError: name '%s' is not defined", e->v.Name.id);
