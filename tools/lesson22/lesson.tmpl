@@ -1,0 +1,303 @@
+---
+title: "The evaluation loop"
+date: 2026-12-18
+description: "A loop, a switch and a stack: how bytecode runs. minipy's evaluation loop, who owns the references on the stack, what a call looks like from inside, errors in the middle of an expression, and how CPython 3.15 generates its own loop from Python/bytecodes.c."
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-22
+---
+
+minipy can turn a program into a code object. This lesson runs it. The
+part that does so is called the evaluation loop, and it is the place
+where a Python program spends its life: take the next instruction, do
+it, repeat.
+
+From this tag on, `minipy file.py` compiles the file and runs the
+bytecode. The tree walker is still there as `minipy --walk`, so the two
+can be compared on every test program.
+
+The code is [minipy at tag `lesson-22`](https://github.com/toothywalrus/minipy/tree/lesson-22),
+in `src/vm.c`. Every terminal output below was recorded from a run of the
+command shown with it.
+
+## The loop
+
+The state of a running program is three things: a stack, a pointer to
+where the next value goes on it, and a pointer to the next unit of code
+(@@link minipy src/vm.c "bool vm_run(" "            goto dispatch;"@@):
+
+```c
+@@code minipy src/vm.c "bool vm_run(" "            goto dispatch;"@@```
+
+The stack is allocated once, at the size the assembler worked out, and
+no push checks for room. `EXTENDED_ARG` is the one case that does not go
+back to the top of the loop: it adds its byte to the argument and goes on with the
+instruction behind it.
+
+After this comes one `case` for each opcode. Most are short:
+
+```c
+@@code minipy src/vm.c "        case LOAD_CONST:" "        case SWAP:"~-1@@```
+
+A jump changes which unit is next, and does nothing else. The values
+that `POP_JUMP_IF_FALSE` takes are always `True` or `False`, since the
+compiler puts a `TO_BOOL` in front, so the test is a comparison of two
+pointers:
+
+```c
+@@code minipy src/vm.c "        case JUMP_FORWARD:" "        case POP_JUMP_IF_TRUE:"~-1@@```
+
+There is no `while` and no `if` in this file. The compiler has turned
+them into jumps.
+
+## Who owns what is on the stack
+
+Every reference on the stack belongs to the stack. This one rule decides
+where each `incref()` and `decref()` goes:
+
+- A push of a value that also lives somewhere else, a constant or a variable,
+  takes a new reference.
+- `STORE_NAME` pops the value, the dict takes a reference of its own,
+  and the stack's is given back.
+- An operator makes its result first, then gives back its operands, then
+  pushes the result. Not in another order: the operands must be alive while the
+  operator reads them.
+- `BUILD_LIST 3` needs no counting at all. The three references move from the
+  stack into the list.
+
+The operators share a macro for their order of events
+(@@link minipy src/vm.c "/* Put v in place of the n values on top, giving those back. */" "    } while (0)"@@):
+
+```c
+@@code minipy src/vm.c "/* Put v in place of the n values on top, giving those back. */" "    } while (0)"@@```
+
+With it, all the binary operators are one case, and the work is done by
+the type slots of lesson 7, as before:
+
+```c
+@@code minipy src/vm.c "        case BINARY_OP:" "            break;"@@```
+
+## A call
+
+A call has three kinds of thing on the stack: the function, then the
+`self` or a `NULL`, then the arguments. The figure runs a program with both kinds
+of call.
+
+{{< steps src="trace.json" widget="pyc-vm" alt="minipy running three lines of Python, one instruction at a time: a list is built and stored, its append method is loaded together with the list as self and called with 4, then len and print are loaded, each with a NULL above it, len is called on the list, 1 is added and print is called. The stack is drawn beside the instructions and gets five values deep." >}}
+`./minipy --trace-vm ex/calls.py`, with captions added by `ex/trace.py`.
+Byte 10 is the method, and bytes 20 and 24 are the two `NULL`s.
+{{< /steps >}}
+
+`LOAD_ATTR append` finds the method in the list's type and leaves two values: the
+method, and the list under the arguments to come. `CALL 1` then looks at the place below its
+arguments. If there is an object, it is one more argument, in front
+(@@link minipy src/vm.c "        case CALL: {" "            *sp++ = v;"@@):
+
+```c
+@@code minipy src/vm.c "        case CALL: {" "            *sp++ = v;"@@```
+
+So the method gets `(xs, 4)` without anyone building an object that ties `xs`
+and `append` together, and without copying the arguments: `args` points into the stack.
+CPython's calls work the same way, and its C functions can take their
+arguments straight from the stack.
+
+The stack can only hold objects, so `print` and `len` had to become objects.
+In `src/vm.c` they are: a struct with a header and a pointer to a C function. A
+program still cannot say `f = len`. The check that runs before
+compiling refuses that until the next lesson, which is about functions.
+
+## When something goes wrong
+
+In the tree walker every function had to look after its own values when an
+error came up, and there was a `decref()` on each way out. In the loop all
+the values that are in use are in one place. So there is one way out
+(@@link minipy src/vm.c "error:" "    return false;"@@):
+
+```c
+@@code minipy src/vm.c "error:" "    return false;"@@```
+
+This program fails with the stack five deep, in the middle of a
+call's arguments:
+
+```text
+@@rec err.txt@@```
+
+The message needs a line and a column, and the loop knows only which unit it
+was at. That is what the table of positions is for. It is not read while the
+program runs well, so it costs memory but no time. Line by line, it is the same information that CPython
+underlines in a traceback.
+
+Exceptions that a program can catch come later in the course. They use the
+same idea: instead of emptying the stack, the loop cuts it back to the depth the `try`
+had.
+
+## When to collect
+
+The tree walker ran a scheduled garbage collection between statements,
+where it held no values of its own. The loop can do better, since between
+any two instructions all values are on the stack, in variables or in
+other objects. The collector never sees the stack. But an object on it has a
+reference that the collector cannot account for, and that is exactly how
+it knows that something outside still uses an object (lesson 16).
+
+It would be wasteful to ask before every instruction. CPython asks at the
+start of a code object, at each jump back and after most calls
+(@@link cpy Python/bytecodes.c "        op(_CHECK_PERIODIC, (--)) {" "        }"@@), so
+every loop asks once per turn. minipy's loop asks in the same three places.
+
+## Two answers that changed
+
+The loop and the walker agree on all test programs but two. In both the loop
+gives CPython's answer, and the walker did not. The first is about constants:
+
+```python
+@@file tests/run/const-once.py@@```
+
+```text
+@@rec const.txt@@```
+
+The compiler puts 5000 into the table once, so the instruction pushes the
+same object every time. `is` on ints is nothing a program should depend on, as lesson 18
+said. But the table saves real work: a constant in a loop is
+read from digits once, not at every turn.
+
+The second is about order. A call with the wrong number of arguments still evaluates
+them first, because `CALL` comes after them. The walker counted before it looked
+at any:
+
+```text
+@@rec late.txt@@```
+
+## Is it faster?
+
+This program adds up numbers in a loop of a million turns:
+
+```python
+@@file ex/loop.py@@```
+
+The table counts machine instructions instead of seconds. That number
+hardly changes from run to run, even on a busy computer. macOS's `time -l` prints it:
+
+```text
+@@rec speed.txt@@```
+
+The loop needs about four tenths of the walker's instructions. Nothing about the
+values changed: the ints, the dict lookups and the slots are the same code. The
+difference is what the walker spent finding its way, calling itself,
+asking what each node is, and making constants.
+
+CPython needs fewer still, with its start-up included in the count. It does not look up
+`n` and `total` in the same way each time, and it adds small ints without asking
+their type for a slot. That is specialization, which has a lesson of its own later.
+
+## CPython's loop is generated
+
+minipy's `switch` was written by hand. CPython's was not. Each
+instruction is described once, in `Python/bytecodes.c`, in a small
+language that looks like C
+(@@link cpy Python/bytecodes.c "        op(_UNARY_NEGATIVE, (value -- res, v)) {"~-2 "        op(_UNARY_NEGATIVE, (value -- res, v)) {"~+8@@):
+
+```c
+@@code cpy Python/bytecodes.c "        op(_UNARY_NEGATIVE, (value -- res, v)) {"~-2 "        op(_UNARY_NEGATIVE, (value -- res, v)) {"~+8@@```
+
+`(value -- res, v)` is the effect on the stack: what it takes, then what it
+leaves. The body uses these as plain variables, and never mentions the stack.
+`UNARY_NEGATIVE` is made of two such pieces, the operation and a
+`POP_TOP` that gives the operand back.
+
+A script reads the file and writes `Python/generated_cases.c.h`, which
+`Python/ceval.c` includes
+(@@link cpy Python/generated_cases.c.h "        TARGET(UNARY_NEGATIVE) {" "            DISPATCH();"~+1@@):
+
+```c
+@@code cpy Python/generated_cases.c.h "        TARGET(UNARY_NEGATIVE) {" "            DISPATCH();"~+1@@```
+
+Reading `stack_pointer[-1]` and setting the stack pointer is the generator's
+work. A person would get it wrong somewhere in two hundred instructions.
+The same description also feeds other programs: one writes the table of
+stack effects that lesson 20 compared with, and others write the
+parts for CPython's JIT compiler
+(@@link cpy Tools/cases_generator/interpreter_definition.md "# A DSL for CPython's bytecode interpreter" +0@@).
+
+`TARGET` and `DISPATCH` are macros. Depending on the compiler they become a
+`switch`, a table of addresses to jump to, or a tail call from one
+small function to the next
+(@@link cpy Python/ceval_macros.h "#elif USE_COMPUTED_GOTOS" "#  define LABEL(name) name:"@@).
+What that changes is the subject of a later lesson.
+
+## Tests
+
+```text
+@@rec tests.txt@@```
+
+`make compare-walk` runs every program twice, under `--refs`, so that it
+also checks that no object is left over, after an error too:
+
+```text
+@@rec walk.txt@@```
+
+## Exercises
+
+**1.** In `print(1, [2] + 3)`, what is on the stack when `BINARY_OP` fails?
+How many references does the code after `error:` give back?
+
+{{< answer >}}
+From the bottom: `print`, `NULL`, `1`, the list `[2]` and `3`.
+
+```text
+@@rec ex1.txt@@```
+
+The depth before byte 14 is 5. One of the five is the `NULL`, so four
+references go back. The macro `REPLACE` has already given back two of them, the
+operands, when it jumps to `error`, so the loop there finds three values and gives back two.
+{{< /answer >}}
+
+**2.** `SWAP` and `COPY` have no check that the stack is deep enough. Why is that safe
+here? Where would it stop being safe?
+
+{{< answer >}}
+`assemble()` has followed every path and refused code that reads more values than there
+are, for the compiler's code as well as for code written by hand. It would stop being safe
+if the loop ran units that did not come from `assemble()`, for example read
+from a file. CPython has the same limit: the documentation of `marshal`, the
+format of `.pyc` files, says never to read such data from a source you do not trust.
+{{< /answer >}}
+
+**3.** `ex/straight.py` writes a program that makes 5000 lists in a single expression. The first
+threshold is 2000. How many collections run?
+
+{{< answer >}}
+None. The collection is scheduled, but the program has no loop and no call, so it never
+gets to a place where the loop asks. The same number of lists made in a loop are
+collected four times:
+
+```text
+@@rec ex3.txt@@```
+
+Nothing is lost by it. The next call or jump back, or the collection at the
+end, does the work.
+{{< /answer >}}
+
+## Summary
+
+- The evaluation loop reads a unit, does what its `case` says, and goes
+  on. Jumps change which unit is next.
+- The stack owns its references. Operators give back their operands after making the
+  result, and containers take theirs over.
+- A `self` or a `NULL` under the arguments lets one `CALL` serve functions
+  and methods.
+- An error empties the stack in one place, and the table of positions says
+  where in the source it was.
+- CPython generates its loop from a description of each instruction. The shape
+  is the same.
+
+Next come functions: code objects inside code objects, and a frame for each call.
+
+## Sources
+
+- CPython 3.15.2: `Python/bytecodes.c`, `Python/generated_cases.c.h`,
+  `Python/ceval_macros.h`, `Python/ceval.c`.
+- [The bytecode interpreter](https://github.com/python/cpython/blob/v3.15.2/InternalDocs/interpreter.md),
+  in CPython's internal documentation.
+- [The interpreter definition language](https://github.com/python/cpython/blob/v3.15.2/Tools/cases_generator/interpreter_definition.md).
