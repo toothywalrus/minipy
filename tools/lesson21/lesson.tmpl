@@ -224,13 +224,16 @@ with tests nested in displays nested in calls, over several lines:
 ```text
 @@rec compare.txt 2 2@@```
 
-Two differences are known and are taken out before comparing. CPython stores a
-string at the start of a file as `__doc__`, and minipy has no docstrings. And
+Three differences are known and are left out of the comparison. CPython's
+list has a placeholder for annotations after `RESUME`. It stores a string at
+the start of a file as `__doc__`, and minipy has no docstrings. And
 `'text' % (a, b)` is turned into a formatted string before the compiler sees
 the tree (@@link cpy Python/ast_preprocess.c "optimize_format(expr_ty node, PyObject *fmt, asdl_expr_seq *elts, PyArena *arena)"~-1 +3@@).
-The random programs found the second one.
+The random programs found the last one, and programs that contain it are now
+skipped: 5 of the 500 above.
 
-Some details of CPython's compiler are there only because this comparison asks for them. A
+Some details of minipy's compiler are there only because this comparison
+asks for them. A
 list of more than 30 items is not pushed whole and then built. It is
 started empty and the items are appended one at a time, so the stack
 stays small (@@link cpy Include/internal/pycore_compile.h "#define _PY_STACK_USE_GUIDELINE 30" +0@@). And in a call chain

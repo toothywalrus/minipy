@@ -31,7 +31,7 @@ where the next value goes on it, and a pointer to the next unit of code
 @@code minipy src/vm.c "bool vm_run(" "            goto dispatch;"@@```
 
 The stack is allocated once, at the size the assembler worked out, and
-no push checks for room. `EXTENDED_ARG` is the one case that does not go
+no push checks for room. `EXTENDED_ARG` does not go
 back to the top of the loop: it adds its byte to the argument and goes on with the
 instruction behind it.
 
@@ -89,8 +89,8 @@ of call.
 Byte 10 is the method, and bytes 20 and 24 are the two `NULL`s.
 {{< /steps >}}
 
-`LOAD_ATTR append` finds the method in the list's type and leaves two values: the
-method, and the list under the arguments to come. `CALL 1` then looks at the place below its
+`LOAD_ATTR append` takes the list and leaves two values: the `append` that
+all lists share, and on top of it the list, where the arguments will follow. `CALL 1` then looks at the place below its
 arguments. If there is an object, it is one more argument, in front
 (@@link minipy src/vm.c "        case CALL: {" "            *sp++ = v;"@@):
 
@@ -99,8 +99,11 @@ arguments. If there is an object, it is one more argument, in front
 
 So the method gets `(xs, 4)` without anyone building an object that ties `xs`
 and `append` together, and without copying the arguments: `args` points into the stack.
-CPython's calls work the same way, and its C functions can take their
-arguments straight from the stack.
+CPython lays out its stack for a call the same way. It can't always pass a
+pointer into it, though: its stack holds tagged references, not plain
+pointers, so for a C function that takes an array of arguments it first
+writes the plain pointers into a temporary array
+(@@link cpy Python/ceval.c "_PyObjectArray_FromStackRefArray(_PyStackRef *input"~-1 "    return result;"~+1@@).
 
 The stack can only hold objects, so `print` and `len` had to become objects.
 In `src/vm.c` they are: a struct with a header and a pointer to a C function. A
@@ -125,8 +128,8 @@ call's arguments:
 
 The message needs a line and a column, and the loop knows only which unit it
 was at. That is what the table of positions is for. It is not read while the
-program runs well, so it costs memory but no time. CPython keeps the same table, and
-uses it to underline the failing part in a traceback.
+program runs well, so it costs memory but no time. CPython keeps such a table too, in a
+packed form, and uses it to underline the failing part in a traceback.
 
 Exceptions that a program can catch come later in the course. They use the
 same idea: instead of emptying the stack, the loop cuts it back to the depth the `try`
@@ -142,13 +145,14 @@ reference that the collector cannot account for, and that is exactly how
 it knows that something outside still uses an object (lesson 16).
 
 It would be wasteful to ask before every instruction. CPython asks at the
-start of a code object, at each jump back and after most calls
+start of a code object, at the jump back that ends a loop's turn and after most calls
 (@@link cpy Python/bytecodes.c "        op(_CHECK_PERIODIC, (--)) {" "        }"@@), so
-every loop asks at least once per turn. minipy's loop asks in the same three places.
+every `while` and `for` loop asks at least once per turn. minipy's loop asks in the same three places.
 
 ## Two answers that changed
 
-The loop and the walker agree on all test programs but two. In both the loop
+The loop and the walker agree on all test programs but two, apart from how
+many objects they make. In both the loop
 gives CPython's answer, and the walker did not. The first is about constants:
 
 ```python
@@ -176,9 +180,8 @@ This program adds up numbers in a loop of a million turns:
 ```python
 @@file ex/loop.py@@```
 
-The runs are compared by machine instructions instead of seconds. That
-number changes by a few percent from run to run, even on a busy
-computer. macOS's `time -l` prints it:
+The runs are compared by machine instructions instead of seconds. On this busy computer that number moved by less than a tenth between two
+recordings. macOS's `time -l` prints it:
 
 ```text
 @@rec speed.txt@@```
@@ -189,8 +192,7 @@ difference is what the walker spent finding its way, calling itself,
 asking what each node is, and making constants.
 
 CPython needs fewer still, with its start-up included in the count. One reason is
-that it rewrites instructions while they run. Once a `BINARY_OP` has added two small ints,
-it becomes a `BINARY_OP_ADD_INT`, which does not ask their type for a slot. That is
+that it rewrites instructions while they run. When a `BINARY_OP` meets two small ints again, it becomes a `BINARY_OP_ADD_INT`, which does not ask their type for a slot. That is
 specialization, and it has a lesson of its own later.
 
 ## CPython's loop is generated
@@ -216,16 +218,17 @@ A script reads the file and writes `Python/generated_cases.c.h`, which
 @@code cpy Python/generated_cases.c.h "        TARGET(UNARY_NEGATIVE) {" "            DISPATCH();"~+1@@```
 
 Reading `stack_pointer[-1]` and setting the stack pointer is the generator's
-work. A person would get it wrong somewhere in two hundred instructions.
+work. The file has 234 of these cases, and in a hand-written one it is easy to get
+that wrong.
 The same description also feeds other programs: one writes the table of
-stack effects that lesson 20 compared with, and others write the
-parts for CPython's JIT compiler
-(@@link cpy Tools/cases_generator/interpreter_definition.md "# A higher level definition of the bytecode interpreter" +0@@).
+stack effects that lesson 20 compared with, and others write
+files for CPython's JIT compiler
+(@@link cpy Tools/cases_generator/README.md "- `tierN_generator.py`" "pycore_uop_metadata.h"@@).
 
-`TARGET` and `DISPATCH` are macros. Depending on the compiler they become a
-`switch`, a table of addresses to jump to, or a tail call from one
-small function to the next
-(@@link cpy Python/ceval_macros.h "#elif USE_COMPUTED_GOTOS" "#  define LABEL(name) name:"@@).
+`TARGET` and `DISPATCH` are macros. Depending on the compiler and on how CPython was configured they become a
+`switch`, a table of addresses to jump to, or a tail call from one small
+function to the next
+(@@link cpy Python/ceval_macros.h "#if _Py_TAIL_CALL_INTERP" "#  define TARGET(op) case op: TARGET_##op:"~+6@@).
 What that changes is the subject of a later lesson.
 
 ## Tests

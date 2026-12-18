@@ -35,7 +35,7 @@ running a tree has costs that a list does not have:
   other, two bytes each.
 - **Where the program is, is kept in C's stack.** In the middle of
   `print(a + b)` the walker is several C calls deep: a statement, a call,
-  an addition, a name. Nobody can put that aside and come back to it
+  an addition, a name. Standard C has no way to put that aside and come back to it
   later. A list needs one number, the index of the next instruction. This
   is how a generator can stop at `yield` and go on afterwards: CPython
   keeps the index and the values it was working on.
@@ -123,13 +123,14 @@ expression.
 
 Some instructions in the listing do no visible work:
 
-- `RESUME` starts every code object. CPython uses it to check, now and
-  then, whether something else wants attention: a signal, or a garbage
-  collection.
+- `RESUME` marks the place where the code begins to run, and in a
+  generator also the places where it goes on after a `yield`. CPython
+  checks there whether something else wants attention, such as a signal or
+  a scheduled garbage collection.
 - `PUSH_NULL` comes after the function in a call. A method call has an
   object there, the one that becomes `self`. A plain function has none,
   and the `NULL` says so, which lets `CALL` treat both the same way.
-- `NOT_TAKEN` after a jump does nothing at all. It is there for the tools
+- `NOT_TAKEN` after a conditional jump does nothing at all. It is there for the tools
   that measure which branches a program takes.
 - `LOAD_SMALL_INT` carries the int in the argument itself, so `0` does
   not need a place in the table of constants. `LOAD_COMMON_CONSTANT` does
@@ -179,7 +180,8 @@ of the argument, and up to three of them make an argument of 32 bits
 ## Opcodes in minipy
 
 minipy takes CPython's names and numbers, so that listings can be
-compared. It needs @@rec nops.txt@@ of CPython's 133. They are one table, with what each
+compared. It needs @@rec nops.txt@@ of the 122 CPython has when the
+specialized and instrumented variants are left out. They are one table, with what each
 argument means and how many values the instruction pops and pushes
 (@@link minipy src/opcode.h "#define OPCODES(X)" "X(RESUME, 128"@@). Part of it:
 
@@ -190,8 +192,9 @@ The last two numbers matter more than they seem to. The change in depth
 is known before the program runs, without knowing any value: `BINARY_OP`
 always leaves the stack one shorter. Where the count is `-1` it depends
 on the argument, and that is known too: `BUILD_LIST 3` pops three and pushes
-one. The whole table is compared with what CPython says about its own
-opcodes, through `dis.stack_effect()`:
+one. A test compares the table with CPython's `opcode` and `dis` modules: the
+number, whether there is an argument, and for arguments 0 to 9 the change in
+depth that `dis.stack_effect()` gives. The operators' numbers are compared too:
 
 ```text
 @@rec opcodes.txt@@```
@@ -202,8 +205,9 @@ A code object holds the units and what they refer to
 ```c
 @@code minipy src/code.h "    CodeUnit *units;"~-1 "} Code;"@@```
 
-CPython's has the same parts and many more: `co_code`, `co_consts`,
-`co_names`, `co_stacksize`
+CPython's has the same parts and many more. A program sees the units as
+`co_code`; the tables and the size are `co_consts`, `co_names` and
+`co_stacksize`
 (@@link cpy Include/cpython/code.h "    PyObject *co_consts;" "    int co_stacksize;"@@).
 
 ## An assembler
@@ -225,7 +229,10 @@ that came out:
 
 `JUMP` has become `JUMP_BACKWARD 13`. A jump's argument is a
 distance: how many units to go, counted from the unit after the jump. So
-there are two opcodes, one for each direction, and no negative numbers.
+there are two opcodes, one for each direction, and no negative numbers. The
+conditional jumps exist in one direction only, forward, in CPython too. (The
+assembler at this tag does not check that: a conditional jump to a label
+above it is assembled wrongly. Use the opposite test and a `JUMP`.)
 
 Distances are what makes assembling more than a lookup. A jump's argument may
 need an `EXTENDED_ARG`, which moves everything behind it by one unit,
@@ -237,8 +244,8 @@ lays out the code, and repeats until no jump has to grow
 ```c
 @@code minipy src/code.c "static void find_offsets(" "    free(sizes);"~+1@@```
 
-A test program with 300 constants needs both kinds. Its first jump and
-its last instructions:
+A test program with 301 constants has long jumps and a constant with a
+large index. Its first jump and its last instructions:
 
 ```text
 @@rec extended.txt@@```
@@ -261,8 +268,9 @@ runs the code can allocate exactly that much once, and then push without
 ever checking for room. CPython does the same in `calculate_stackdepth()`
 (@@link cpy Python/flowgraph.c "/* Find the flow path that needs the largest stack." "calculate_stackdepth(cfg_builder *g)"@@).
 
-The same walk finds code that cannot work. Two kinds of mistake are
-possible. An instruction may want more values than there are:
+The same walk finds code that gets its stack wrong. It reports an error if
+the code can run past its last instruction, and two kinds of mistake with
+the depth. An instruction may want more values than there are:
 
 ```text
 @@rec errs.txt 1 2@@```
@@ -358,7 +366,8 @@ units.
 - A code object is the instructions plus the constants, the names and the
   stack size.
 - What each instruction does to the depth is known beforehand. So the
-  stack size can be computed, and broken code refused, without running.
+  stack size can be computed, and code that gets the depth wrong refused,
+  without running it.
 
 The next lesson writes the compiler, which walks the tree once and emits
 these instructions.
