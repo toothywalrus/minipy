@@ -1,0 +1,373 @@
+---
+title: "From trees to bytecode"
+date: 2026-12-18
+description: "Why an interpreter turns a syntax tree into a flat list of instructions, and how the instruction set of a stack machine works: CPython 3.15's bytecode read with dis and run by about fifty lines of Python, and minipy's first code objects, with an assembler that checks the stack."
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-20
+---
+
+minipy runs a program by walking its tree. For `n - 1` a C function looks
+at a `BinOp` node, calls itself for the left side, calls itself for the
+right side, and then subtracts. CPython does not run trees. It turns the
+tree into a list of small instructions, its bytecode, and a loop runs
+them one after another. This part of the course does the same to minipy,
+in three lessons: what the instructions are, the compiler that writes
+them, and the loop that runs them.
+
+This lesson is about the instructions. It reads CPython's, runs them with
+a short Python program, and gives minipy the two things the next lessons
+need: a table of opcodes, and a code object to put instructions in.
+
+The code is [minipy at tag `lesson-20`](https://github.com/toothywalrus/minipy/tree/lesson-20),
+in `src/opcode.c`, `src/code.c` and `src/asm.c`. Every terminal output
+below was recorded from a run of the command shown with it.
+
+## What is wrong with the tree
+
+Nothing is wrong with its answers. The tree walker of lesson 5 gives the
+same results as CPython, and minipy keeps it to compare against. But
+running a tree has costs that a list does not have:
+
+- **The tree is spread out in memory.** Each node is a struct, and each
+  step follows a pointer to the next one. Instructions sit next to each
+  other, two bytes each.
+- **Where the program is, is kept in C's stack.** In the middle of
+  `print(a + b)` the walker is several C calls deep: a statement, a call,
+  an addition, a name. Nobody can put that aside and come back to it
+  later. A list needs one number, the index of the next instruction. This
+  is how a generator can stop at `yield` and go on afterwards: CPython
+  keeps the index and the values it was working on.
+- **The same decisions are made again at every turn.** Each time round a
+  loop the walker asks what kind of node this is, and which operator.
+  A compiler asks once, and writes down the answer.
+
+The tree is the better form for one thing: understanding the program. So
+the compiler reads the tree, and only the running is done on the list.
+
+## A program as CPython sees it
+
+This program adds up some squares:
+
+```python
+@@file ex/squares.py@@```
+
+`python3 -m dis` prints the bytecode CPython makes from it:
+
+```text
+@@rec cpython.txt@@```
+
+The first column is the source line, then come the labels that jumps go
+to, the instruction's name and its argument. In brackets `dis` says what
+the argument stands for: `LOAD_NAME 1` loads the name with the number 1,
+which is `n`.
+
+There are no nested expressions left. `total + n * n` is five
+instructions in a row. Nor is there a `while`: there is a jump back at
+the end, and a jump out at the top.
+
+## A stack of values
+
+An instruction has at most one argument, and `BINARY_OP` uses its
+argument to say which operator it is. So where does it find the two
+values to add? On the value stack. Every instruction takes what it needs
+from the top of the stack, and puts its result back there:
+
+- `LOAD_NAME n` pushes the value of `n`.
+- `BINARY_OP *` pops two values and pushes their product.
+- `STORE_NAME total` pops one value and stores it.
+
+This makes a machine with a very simple rule: to compute an expression is
+to leave its value on top of the stack. The two sides of an operator do
+not need to know about each other. Compute the left side, and its value is
+on the stack. Compute the right side, however long that takes, and its
+value is on top of the first one. Then the operator takes both.
+
+A machine like this is called a *stack machine*. The other common design
+gives each value a numbered place, a register, and an instruction names
+the places it reads and writes. That takes fewer instructions, but each
+is longer, and the compiler has to decide what goes where. CPython is a
+stack machine, and so is minipy.
+
+## Running it by hand
+
+The rules above are short enough to write down. Here is a program that
+runs CPython's own bytecode, with a Python list as the stack. `dis` does
+the decoding, and one `case` does each instruction:
+
+```python
+@@file ex/stackmachine.py@@```
+
+It knows only the instructions that a few small programs need, but it
+runs those correctly:
+
+```text
+@@rec machine.txt@@```
+
+The figure steps through a shorter program, which counts down from 2. It
+was recorded from this same machine. Each frame shows the instruction
+about to run and the stack it finds.
+
+{{< steps src="trace.json" widget="pyc-vm" alt="CPython's bytecode for a program that counts n down from 2 to 0 and prints it, one instruction at a time: the list of instructions with the next one marked, the part of the source it comes from, the value stack beside it, at most three values deep, and the variables." >}}
+CPython 3.15.2's bytecode for `ex/down.py`, run by `stackmachine.py`;
+the frames are from `ex/trace.py`. The numbers in front are byte offsets.
+They skip where CPython keeps inline caches, described below.
+{{< /steps >}}
+
+Notice how small the stack stays. It is empty at the end of every
+statement, since a statement has no value. It only grows inside an
+expression.
+
+## The instructions that look odd
+
+Some instructions in the listing do no visible work:
+
+- `RESUME` starts every code object. CPython uses it to check, now and
+  then, whether something else wants attention: a signal, or a garbage
+  collection.
+- `PUSH_NULL` comes after the function in a call. A method call has an
+  object there, the one that becomes `self`. A plain function has none,
+  and the `NULL` says so, which lets `CALL` treat both the same way.
+- `NOT_TAKEN` after a jump does nothing at all. It is there for the tools
+  that measure which branches a program takes.
+- `LOAD_SMALL_INT` carries the int in the argument itself, so `0` does
+  not need a place in the table of constants. `LOAD_COMMON_CONSTANT` does
+  the same for a few values such as `None`.
+
+Two more are missing here but not from most programs. `COPY n` pushes
+another reference to the n-th value from the top, and `SWAP n` exchanges the
+top with the n-th. They are for the moments when a value is needed twice,
+or is in the wrong order. `a, b = b, a` is one of these, and an exercise
+below.
+
+This is the instruction set of one version. The documentation says that
+bytecode is a detail of the implementation and may change with any
+release (@@link cpy Doc/library/dis.rst "Bytecode is an implementation detail of the CPython interpreter." +3@@).
+It does change: 3.15 is the version whose names and numbers are used here.
+
+## Two bytes each
+
+In memory an instruction is a code unit, one byte for the opcode and one
+for the argument
+(@@link cpy Include/internal/pycore_structs.h "typedef union {" "} _Py_CODEUNIT;"@@):
+
+```c
+@@code cpy Include/internal/pycore_structs.h "typedef union {" "} _Py_CODEUNIT;"@@```
+
+Here are the first units of the program, as bytes:
+
+```text
+@@rec units.txt@@```
+
+`80` is 128, `RESUME`. `5e 00 73 00` is `LOAD_SMALL_INT 0` and
+`STORE_NAME 0`. The bytes are the whole program. The names and constants
+that the arguments point at are in two tables beside it.
+
+The other two members of the union explain the zeros. Some
+instructions are followed by units that hold no instruction: a cache, in
+which CPython notes what it saw the last time, so that it can run faster.
+`RESUME` has one such unit, and `BINARY_OP` has five. `dis` hides them
+unless asked. minipy has no caches, and this course comes back to them
+when it gets to specialization.
+
+One byte holds a number up to 255, and a program can have more names than
+that. Then `EXTENDED_ARG` goes in front. It carries the next higher byte
+of the argument, and up to three of them make an argument of 32 bits
+(@@link cpy InternalDocs/interpreter.md "The instruction format supports 256 different opcodes, which is sufficient." "resulting `oparg` to fit in 32 bits"~+0@@).
+
+## Opcodes in minipy
+
+minipy takes CPython's names and numbers, so that listings can be
+compared. It needs @@rec nops.txt@@ of them. They are one table, with what each
+argument means and how many values the instruction pops and pushes
+(@@link minipy src/opcode.h "#define OPCODES(X)" "X(RESUME, 128"@@). Part of it:
+
+```c
+@@code minipy src/opcode.h "    X(BINARY_OP, 42" "    X(COPY, 57"@@```
+
+The last two numbers matter more than they seem to. The change in depth
+is known before the program runs, without knowing any value: `BINARY_OP`
+always leaves the stack one shorter. Where the count is `-1` it depends
+on the argument, and that is known too: `BUILD_LIST 3` pops three and pushes
+one. The whole table is compared with what CPython says about its own
+opcodes, through `dis.stack_effect()`:
+
+```text
+@@rec opcodes.txt@@```
+
+A code object holds the units and what they refer to
+(@@link minipy src/code.h "typedef struct {\n" "} Code;"@@):
+
+```c
+@@code minipy src/code.h "    CodeUnit *units;"~-1 "} Code;"@@```
+
+CPython's has the same parts and many more: `co_code`, `co_consts`,
+`co_names`, `co_stacksize`
+(@@link cpy Include/cpython/code.h "    PyObject *co_consts;" "    int co_stacksize;"@@).
+
+## An assembler
+
+There is no compiler yet, so the instructions have to be written by hand.
+A small assembler reads them in the form `dis` prints. This one counts
+down from 3:
+
+```text
+@@file examples/countdown.asm@@```
+
+The argument is written as what it means, `x` or `3` or `-`, and the
+assembler finds the number. Names and constants go into their tables,
+each once. `minipy --asm` assembles the file and lists the code object
+that came out:
+
+```text
+@@rec asm.txt@@```
+
+`JUMP` has become `JUMP_BACKWARD 13`. A jump's argument is a
+distance: how many units to go, counted from the unit after the jump. So
+there are two opcodes, one for each direction, and no negative numbers.
+
+Distances are what makes assembling more than a lookup. A jump's argument may
+need an `EXTENDED_ARG`, which moves everything behind it by one unit,
+which makes other jumps longer, and one of those may now need an
+`EXTENDED_ARG` too. The assembler starts by giving every jump one unit,
+lays out the code, and repeats until no jump has to grow
+(@@link minipy src/code.c "static void find_offsets(" "    free(sizes);"~+1@@):
+
+```c
+@@code minipy src/code.c "static void find_offsets(" "    free(sizes);"~+1@@```
+
+A test program with 300 constants needs both kinds. Its first jump and
+its last instructions:
+
+```text
+@@rec extended.txt@@```
+
+The offsets go from 4 to 8, since the jump takes two units.
+
+## The depth is checked before anything runs
+
+The third column of the listing is the depth of the stack before each
+instruction. The assembler worked it out by following the jumps, without
+running the program. It starts at the first instruction with depth 0, adds what
+each instruction changes, and at a conditional jump goes both ways
+(@@link minipy src/code.c "static bool stack_depths(" "    return !*error;"~+1@@):
+
+```c
+@@code minipy src/code.c "static bool stack_depths(" "    return !*error;"~+1@@```
+
+The largest depth found is the code object's stack size. The loop that
+runs the code can allocate exactly that much once, and then push without
+ever checking for room. CPython does the same in `calculate_stackdepth()`
+(@@link cpy Python/flowgraph.c "/* Find the flow path that needs the largest stack." "calculate_stackdepth(cfg_builder *g)"@@).
+
+The same walk finds code that cannot work. Two kinds of mistake are
+possible. An instruction may want more values than there are:
+
+```text
+@@rec errs.txt 1 2@@```
+
+Or two paths may reach the same instruction with different depths. Then
+no later instruction can know where its values are. Here one path pushes
+a `1` that the other does not:
+
+```text
+@@rec errs.txt 3 4@@```
+
+This gives the compiler of the next lesson its most important rule. An
+`if` has two ways through it, and both must leave the stack at the same
+height. The easiest way to obey is to give every piece of the tree one
+fixed effect: an expression leaves the stack one deeper, a statement
+leaves it as it was.
+
+## Tests
+
+minipy's tests at this tag, its sanitizer builds, and the comparison with
+CPython:
+
+```text
+@@rec tests.txt@@```
+
+Running the programs has not changed yet: they still go through the tree.
+
+## Exercises
+
+**1.** How deep does the stack get for `(((a + a) + a) + a) + a`, and for
+`a + (a + (a + (a + a)))`? Work it out, then ask `co_stacksize`.
+
+{{< answer >}}
+Two, and five. On the left, each addition is finished before the next `a` is
+loaded, so there are never more than two values. On the right, the first
+`a` has to wait on the stack until everything to the right of it is done,
+and so does the second.
+
+```python
+@@file ex/depths.py@@```
+
+```text
+@@rec ex1.txt@@```
+
+The answer does not depend on how many additions there are, only on how
+they are nested. Memory for one chain of brackets grows with its depth on one side
+and stays at two on the other.
+{{< /answer >}}
+
+**2.** Write `a, b = b, a` for the assembler, after giving `a` and `b` the
+values 1 and 2. Try it without building a tuple.
+
+{{< answer >}}
+Load both, then store both. The stores pop in the opposite order, so the
+values have to change places first:
+
+```text
+@@file ex/swap.asm@@```
+
+```text
+@@rec ex2.txt@@```
+
+Loading `a` first and `b` second would save the `SWAP`, because `STORE_NAME a`
+would find `b`'s value on top. But Python evaluates from left to right, and
+evaluating `b` can have effects a program can see, if `b` is a call and not a name. CPython
+writes the `SWAP` too:
+
+```text
+@@rec ex2b.txt@@```
+{{< /answer >}}
+
+**3.** A jump goes over 300 other units. How many bytes does the jump
+itself take? Can a program have a jump that needs an `EXTENDED_ARG` only
+because another jump got one?
+
+{{< answer >}}
+Four: 300 does not fit in one byte, so there is an `EXTENDED_ARG` in front.
+
+Yes. Take a jump over exactly 255 units, one of them another jump, over
+300. Both start as one unit. The second needs a prefix, so it
+becomes two units, and the distance of the first is now 256. That is why
+`find_offsets()` is a loop, and why going through the code once is not enough.
+It must end, because a size only ever grows, and no jump needs more than four
+units.
+{{< /answer >}}
+
+## Summary
+
+- Bytecode is the program as a flat list. Each instruction is two bytes:
+  an opcode and an argument, with `EXTENDED_ARG` in front for larger ones.
+- Values are passed on a stack. An expression leaves its value on top; a
+  statement leaves the stack as it found it.
+- A code object is the instructions plus the constants, the names and the
+  stack size.
+- What each instruction does to the depth is known beforehand. So the
+  stack size can be computed, and broken code refused, without running.
+
+The next lesson writes the compiler, which walks the tree once and emits
+these instructions.
+
+## Sources
+
+- CPython 3.15.2: `Include/internal/pycore_structs.h`,
+  `Include/opcode_ids.h`, `Python/bytecodes.c`, `Python/flowgraph.c`.
+- [The bytecode interpreter](https://github.com/python/cpython/blob/v3.15.2/InternalDocs/interpreter.md),
+  in CPython's internal documentation.
+- [`dis`](https://docs.python.org/3.15/library/dis.html), the
+  disassembler's documentation, with a description of every instruction.
