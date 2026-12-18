@@ -41,7 +41,7 @@ called post-order, and it is the order a stack machine needs.
 
 CPython's function reads almost the same. `VISIT` is the recursive call,
 `ADDOP_BINARY` writes the instruction
-(@@link cpy Python/codegen.c "    case BinOp_kind:\n        VISIT"~+0 "        break;"@@):
+(@@link cpy Python/codegen.c "        VISIT(c, expr, e->v.BinOp.left);"~-1 "        break;"@@):
 
 ```c
 @@code cpy Python/codegen.c "        VISIT(c, expr, e->v.BinOp.left);"~-1 "        break;"@@```
@@ -84,10 +84,10 @@ When it gets there, it marks the place. The assembler of lesson 20 puts
 in the distances at the end.
 
 For `if` that looks like this
-(@@link minipy src/compile.c "    case If_kind: {" "        break;"@@):
+(@@link minipy src/compile.c "    case If_kind: {" "        break;"~+1@@):
 
 ```c
-@@code minipy src/compile.c "    case If_kind: {" "        break;"@@```
+@@code minipy src/compile.c "    case If_kind: {" "        break;"~+1@@```
 
 The test jumps to `orelse` when it is false. The body ends with a jump over
 the `else` part. `JUMP_NO_INTERRUPT` is one of the instructions that
@@ -95,10 +95,10 @@ exist only for the compiler; the assembler turns it into a
 `JUMP_FORWARD`.
 
 `while` has three labels
-(@@link minipy src/compile.c "    case While_kind: {" "        break;"@@):
+(@@link minipy src/compile.c "    case While_kind: {" "        break;"~+1@@):
 
 ```c
-@@code minipy src/compile.c "    case While_kind: {" "        break;"@@```
+@@code minipy src/compile.c "    case While_kind: {" "        break;"~+1@@```
 
 `start` is before the test, where the loop comes back to. `anchor` is where a
 false test goes, and the `else` part is there. `end` is after the `else`
@@ -134,7 +134,8 @@ asked), and leaves nothing on the stack
 
 `not` costs nothing here: it swaps the two outcomes while compiling, and no instruction
 is written. `and` becomes one jump per part. The first false part decides, so
-each part jumps out when it is false.
+each part jumps out when it is false. Any other test, at the end of the function,
+is compiled as a value and followed by `TO_BOOL` and the jump.
 
 The figure shows the compiler write the code of a small `if` with both.
 
@@ -188,7 +189,7 @@ CPython multiplied 2 by 3 at compile time. It put small ints and `None`
 into the instructions, and it gave each way out its own
 `RETURN_VALUE` instead of jumping to a shared one. None of this is
 done by the part of CPython that minipy follows. CPython's compiler works in steps
-(@@link cpy InternalDocs/compiler.md "Once the instruction sequence is created, it is transformed into a CFG"~-0 "implemented in [Python/flowgraph.c]"@@):
+(@@link cpy InternalDocs/compiler.md "Once the instruction sequence is created, it is transformed into a CFG" "implemented in [Python/flowgraph.c]"@@):
 
 1. `Python/codegen.c` walks the tree and writes a list of instructions.
    This is the step of this lesson.

@@ -33,6 +33,7 @@ run() {  # run CMD: append "$ CMD" and its stdout and stderr to $F
 
 ./minipy --trace-vm ex/calls.py | python3 ex/trace.py > "$OUT/trace.json"
 F=$OUT/err.txt; run "./minipy ex/ex1.py"; run "python3 ex/ex1.py"
+sed -i.bak 's|File "/.*/ex/|File "ex/|' "$F"; rm "$F.bak"   # not the temporary directory
 F=$OUT/const.txt
 run "./minipy tests/run/const-once.py"
 run "./minipy --walk tests/run/const-once.py"
