@@ -51,7 +51,7 @@ F=$OUT/ex2.txt; run "./minipy --asm ex/swap.asm"
 F=$OUT/ex2b.txt; run "python3 -c \"import dis; dis.dis('a, b = b, a')\""
 F=$OUT/tests.txt
 if [ -z "$QUICK" ]; then
-    run "make -s test; make -s check | tail -7; make -s compare-run | tail -1"
+    run "make -s test"
 fi
 if [ -n "$CPYTHON" ]; then
     python3 "$HERE/lesson20/gen.py" "$WORK" "$CPYTHON" "$OUT" "$REF" > "$OUT/index.md"

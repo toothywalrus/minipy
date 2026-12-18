@@ -55,7 +55,7 @@ run "./minipy --gc-stats ex/ex3.py"
 F=$OUT/walk.txt; run "python3 tests/compare-walk.py ./minipy"
 F=$OUT/tests.txt
 if [ -z "$QUICK" ]; then
-    run "make -s test; make -s check | tail -7; make -s compare-run | tail -1; make -s sweep"
+    run "make -s test"
 fi
 if [ -n "$CPYTHON" ]; then
     python3 "$HERE/lesson22/gen.py" "$WORK" "$CPYTHON" "$OUT" "$REF" > "$OUT/index.md"
