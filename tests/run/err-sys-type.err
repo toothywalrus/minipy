@@ -1,1 +1,1 @@
-tests/run/err-sys-type.py:2:35: error: TypeError: intern() argument must be str, not int
+tests/run/err-sys-type.py:2:24: error: TypeError: intern() argument must be str, not int

@@ -1,1 +1,1 @@
-tests/run/err-gc-type.py:2:22: error: TypeError: 'str' object cannot be interpreted as an integer
+tests/run/err-gc-type.py:2:1: error: TypeError: 'str' object cannot be interpreted as an integer
