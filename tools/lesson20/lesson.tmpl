@@ -160,7 +160,7 @@ Here are the first units of the program, as bytes:
 ```text
 @@rec units.txt@@```
 
-`80` is 128, `RESUME`. `5e 00 73 00` is `LOAD_SMALL_INT 0` and
+`80` is 128, `RESUME`, and `5d 00 73 00` is `LOAD_SMALL_INT 0` and
 `STORE_NAME 0`. The bytes are the whole program. The names and constants
 that the arguments point at are in two tables beside it.
 
@@ -179,7 +179,7 @@ of the argument, and up to three of them make an argument of 32 bits
 ## Opcodes in minipy
 
 minipy takes CPython's names and numbers, so that listings can be
-compared. It needs @@rec nops.txt@@ of them. They are one table, with what each
+compared. It needs @@rec nops.txt@@ of CPython's 133. They are one table, with what each
 argument means and how many values the instruction pops and pushes
 (@@link minipy src/opcode.h "#define OPCODES(X)" "X(RESUME, 128"@@). Part of it:
 
@@ -197,7 +197,7 @@ opcodes, through `dis.stack_effect()`:
 @@rec opcodes.txt@@```
 
 A code object holds the units and what they refer to
-(@@link minipy src/code.h "typedef struct {\n" "} Code;"@@):
+(@@link minipy src/code.h "    CodeUnit *units;"~-1 "} Code;"@@):
 
 ```c
 @@code minipy src/code.h "    CodeUnit *units;"~-1 "} Code;"@@```

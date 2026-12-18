@@ -1,0 +1,306 @@
+---
+title: "The compiler"
+date: 2026-12-18
+description: "From a syntax tree to a code object: one walk over the tree that writes instructions, labels for the jumps of if and while, and tests that become jumps. minipy's compiler follows CPython 3.15's and writes the same instructions, which is checked on every test program and on random ones."
+draft: false
+verified: ["CPython 3.15.2", "Apple clang 21.0.0"]
+status: draft
+code: https://github.com/toothywalrus/minipy/tree/lesson-21
+---
+
+The last lesson wrote instructions by hand. This one has them written by
+a program: the compiler, which takes the syntax tree and fills a code
+object. It is shorter than one might expect. The tree already says what
+is inside what, and a stack machine asks for things in an order that a
+simple walk over the tree gives.
+
+minipy's compiler follows CPython's closely, function by function. That
+makes it possible to check it in the strictest way there is: the two
+must write the same instructions, with the same arguments, for the same
+places in the source.
+
+The code is [minipy at tag `lesson-21`](https://github.com/toothywalrus/minipy/tree/lesson-21),
+mostly in `src/compile.c`. Every terminal output below was recorded from
+a run of the command shown with it. The compiled code is only listed here.
+The next lesson runs it.
+
+## Expressions: children first
+
+Lesson 20 gave the rule for expressions: the code for one leaves its
+value on the stack, one deeper than before, whatever is inside it. With
+that rule, the code for `a - b` is the code for `a`, then the code for
+`b`, then `BINARY_OP -`. The function that compiles an expression calls
+itself for the parts and adds one instruction at the end:
+
+```c
+@@code minipy src/compile.c "    case BinOp_kind:" "        break;"@@```
+
+This is the tree walker's shape with one change. The walker computed a value
+where this writes an instruction. Children first, then the node: that is
+called post-order, and it is the order a stack machine needs.
+
+CPython's function reads almost the same. `VISIT` is the recursive call,
+`ADDOP_BINARY` writes the instruction
+(@@link cpy Python/codegen.c "    case BinOp_kind:\n        VISIT"~+0 "        break;"@@):
+
+```c
+@@code cpy Python/codegen.c "        VISIT(c, expr, e->v.BinOp.left);"~-1 "        break;"@@```
+
+Constants and names are the leaves. A constant goes into the code
+object's table, and the instruction gets its index. Equal constants share
+one entry, if they also have the same type: `1 == 1.0 == True` in Python,
+but a program that says `1.0` must not get an int
+(@@link minipy src/code.c "/* Two constants are one if" "    return same;"~+1@@).
+
+## Statements
+
+A statement leaves the stack as it found it. `x = a - b` is the code for
+the value, then `STORE_NAME x`, which pops it. An expression that stands
+alone as a statement, such as a call of `print`, leaves a value that
+nobody asked for, so a `POP_TOP` follows.
+
+`a = b = value` evaluates the value once and stores it twice. Each store
+pops, so before every store but the last there is a `COPY 1`
+(@@link minipy src/compile.c "    case Assign_kind:" "        break;"@@).
+
+`xs[0] += 1` is the statement with the most going on. Python promises
+to evaluate `xs` and `0` once, but they are needed twice, to read the
+item and to write it:
+
+```text
+@@rec aug.txt@@```
+
+The two `COPY 2` make a second pair, the subscript uses that pair up, and
+the first pair waits under the result. At the end `STORE_SUBSCR` wants
+the value lowest, then the container, then the key, so two `SWAP`s put
+the three in that order.
+
+## Jumps need labels
+
+An `if` has to jump over its body, to an instruction that is not written
+yet. Its place depends on how long the body turns out to be. So the
+compiler writes the jump to a *label*, a number that stands for a place.
+When it gets there, it marks the place. The assembler of lesson 20 puts
+in the distances at the end.
+
+For `if` that looks like this
+(@@link minipy src/compile.c "    case If_kind: {" "        break;"@@):
+
+```c
+@@code minipy src/compile.c "    case If_kind: {" "        break;"@@```
+
+The test jumps to `orelse` when it is false. The body ends with a jump over
+the `else` part. `JUMP_NO_INTERRUPT` is one of the instructions that
+exist only for the compiler; the assembler turns it into a
+`JUMP_FORWARD`.
+
+`while` has three labels
+(@@link minipy src/compile.c "    case While_kind: {" "        break;"@@):
+
+```c
+@@code minipy src/compile.c "    case While_kind: {" "        break;"@@```
+
+`start` is before the test, where the loop comes back to. `anchor` is where a
+false test goes, and the `else` part is there. `end` is after the `else`
+part, and that is where `break` goes. So the odd rule for a loop's `else`,
+which runs unless the loop was left by `break`, needs no code of its
+own. It follows from where two labels stand.
+
+How does `break` know its loop? The compiler keeps a list of the loops it is
+inside, innermost first. `break` and `continue` are then one jump each:
+
+```text
+@@rec loop.txt@@```
+
+At byte 36 is the `break`, a jump to 40, past the loop. At 38 is the loop's
+own jump back to the test.
+
+The `NOP` at 34 has a reason. Every instruction remembers the place in
+the source it came from. `break` leaves no other trace on line 5, since
+in some programs its jump is removed later, and a debugger must still be
+able to stop on that line.
+
+## A test is not a value
+
+The code for `n < 9 and n` as a value is one thing. As the test of an
+`if`, it is another, because nobody wants the value. Only the way matters. So
+there is a second function, `jump_if()`, which compiles an expression
+so that the program jumps to a label if it is true (or if it is false, as
+asked), and leaves nothing on the stack
+(@@link minipy src/compile.c "static void jump_if(" "    if (e->kind == IfExp_kind) {"~-1@@):
+
+```c
+@@code minipy src/compile.c "static void jump_if(" "    if (e->kind == IfExp_kind) {"~-1@@```
+
+`not` costs nothing here: it swaps the two outcomes while compiling, and no instruction
+is written. `and` becomes one jump per part. The first false part decides, so
+each part jumps out when it is false.
+
+The figure shows the compiler write the code of a small `if` with both.
+
+{{< steps src="trace.json" widget="pyc-vm" alt="The compiler writing the code for an if statement whose test is n < 9 and n, with an else part: each frame adds one instruction or places one label, with the part of the source it comes from marked. Both parts of the test jump to label L1 before L1 has a place; L1 is placed at the else part and L2 after it." >}}
+`./minipy --trace-compile ex/branch.py`, with captions added by `ex/trace.py`. The
+list is the one before assembly, so jumps still name labels.
+{{< /steps >}}
+
+Both jumps of the test go to `L1` long before it has a place.
+
+## The same thing twice
+
+As values, `and` and `a < b < c` are trickier, since the stack has to
+come out right on every path. This is the code for two of them:
+
+```text
+@@rec values.txt@@```
+
+`1 < b < 9` means `1 < b and b < 9`, with `b` evaluated once. After `1`
+and `b` are loaded, `SWAP 2` and `COPY 2` make the stack `b, 1, b`. The
+comparison takes two, and leaves `b` and the answer. If the answer is true,
+it is popped, and `b` is ready for the second comparison. If it is false, it
+is the value of the whole expression, but `b` is under it. That is what
+bytes 26 and 28 are for: they remove `b`. The depth column shows that both
+ways arrive at byte 30 with one value.
+
+For `a and b`, the value that decides is the result, so the jump must keep
+it: copy, test the copy, jump. CPython's compiler writes that as one
+instruction, `JUMP_IF_FALSE`, which exists only until the code is
+assembled. minipy does the same, and its assembler puts the three real
+instructions in (@@link minipy src/code.c "static void lower(" "    free(at);"~+1@@).
+
+If the compiler got a depth wrong, the assembler would notice, since it
+checks every path of every program (lesson 20). It would mean a mistake in the
+compiler, not in the user's program, so minipy stops there with an
+internal error. None of the programs below cause one.
+
+## What CPython does next
+
+Here is a program that invites improvements, compiled by minipy:
+
+```text
+@@rec opt.txt 1 1@@```
+
+and by CPython:
+
+```text
+@@rec opt.txt 2 2@@```
+
+CPython multiplied 2 by 3 at compile time. It put small ints and `None`
+into the instructions, and it gave each way out its own
+`RETURN_VALUE` instead of jumping to a shared one. None of this is
+done by the part of CPython that minipy follows. CPython's compiler works in steps
+(@@link cpy InternalDocs/compiler.md "Once the instruction sequence is created, it is transformed into a CFG"~-0 "implemented in [Python/flowgraph.c]"@@):
+
+1. `Python/codegen.c` walks the tree and writes a list of instructions.
+   This is the step of this lesson.
+2. `Python/flowgraph.c` cuts the list into blocks, pieces with no jump
+   into or out of the middle, and improves it: constants are folded, jumps to
+   jumps are shortened, and code that cannot be reached is dropped.
+3. `Python/assemble.c` lays the code out, with the positions packed into a
+   compact table.
+
+minipy has the first step, and of the second and third only what is
+needed to make code that runs. So `dis` is not a fair comparison. The fair one is
+the list after step 1.
+
+## Comparing with CPython's list
+
+CPython has a function that stops after the first step, for its own tests:
+`compiler_codegen()` in the module `_testinternalcapi`. Not every Python
+comes with it, and it can change at any time, but the Python these lessons
+use has it. `minipy --codegen` prints the same list, and
+`tests/compare-codegen.py` compares the two, instruction by
+instruction: the opcode, the argument, and the four numbers of the
+position in the source, first and last line and column. That runs over all of minipy's
+test programs:
+
+```text
+@@rec compare.txt 1 1@@```
+
+Those programs were written to test other things, and most are short. So a
+second script makes random programs out of everything minipy can compile,
+with tests nested in displays nested in calls, over several lines:
+
+```text
+@@rec compare.txt 2 2@@```
+
+Two differences are known and are taken out before comparing. CPython stores a
+string at the start of a file as `__doc__`, and minipy has no docstrings. And
+`'text' % (a, b)` is turned into a formatted string before the compiler sees
+the tree (@@link cpy Python/ast_preprocess.c "optimize_format(expr_ty node, PyObject *fmt, asdl_expr_seq *elts, PyArena *arena)"~-1 +3@@).
+The random programs found the second one.
+
+Some details of CPython's compiler are there only because this comparison asks for them. A
+list of more than 30 items is not pushed whole and then built. It is
+started empty and the items are appended one at a time, so the stack
+stays small (@@link cpy Include/internal/pycore_compile.h "#define _PY_STACK_USE_GUIDELINE 30" +0@@). And in a call chain
+written over several lines, a method's instructions belong to the line
+with its name on it, so that a traceback points there.
+
+## Tests
+
+```text
+@@rec tests.txt@@```
+
+## Exercises
+
+**1.** Which instructions does `if not (a or b): c = 1` compile to? Is there
+an instruction for `not`, or for `or`?
+
+{{< answer >}}
+Neither. `not` turns "jump if false" around into "jump if true", and `or` is
+decided by its first true part. So each part jumps past the body when it is true:
+
+```text
+@@rec ex1.txt@@```
+{{< /answer >}}
+
+**2.** In `while a: b`, followed by `else: c`, to which instruction does the
+failed test jump? What would `break` in the body do?
+
+{{< answer >}}
+To the first instruction of the `else` part, byte 14:
+
+```text
+@@rec ex2.txt@@```
+
+A `break` would jump to byte 18, behind it, so `c` would not be
+evaluated.
+{{< /answer >}}
+
+**3.** minipy leaves the jump back at the end of a loop even if
+the body always ends in `break`. Why is that harmless? Compile such a
+program and look at the depth column.
+
+{{< answer >}}
+No path reaches it. The depth column shows `-`, because the walk over
+the code never got there, so nothing is known about the stack, and
+nothing needs to be:
+
+```text
+@@rec ex3.txt@@```
+
+CPython removes such code in its second step.
+{{< /answer >}}
+
+## Summary
+
+- The compiler walks the tree once. For an expression it compiles the
+  children and then adds one instruction.
+- Jumps go to labels, which get their place later. The assembler works
+  out the distances.
+- A test is compiled into jumps. `not`, `and` and `or` in a test leave no
+  values behind.
+- On all of minipy's test programs and on random ones, the instructions
+  are those of CPython's code generator. What CPython's optimizer does after that,
+  minipy leaves out.
+
+The next lesson runs the code.
+
+## Sources
+
+- CPython 3.15.2: `Python/codegen.c`, `Python/flowgraph.c`,
+  `Python/ast_preprocess.c`, `Modules/_testinternalcapi.c`.
+- [Compiler design](https://github.com/python/cpython/blob/v3.15.2/InternalDocs/compiler.md),
+  in CPython's internal documentation.
+- [`dis`](https://docs.python.org/3.15/library/dis.html), for what each
+  instruction does.
