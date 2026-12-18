@@ -77,6 +77,19 @@ static Object *pop(Eval *ev, const Builtin *self, Object **args, int n)
     return eval_list_method(args[0], "pop", args + 1, n - 1);
 }
 
+/* xs.append or xs.pop without the list: the compiler asks for this only for
+   a call with 30 arguments or more (STACK_USE_GUIDELINE), and neither takes
+   as many. Lesson 23's functions will need a method object here. */
+static Object *too_many(Eval *ev, const Builtin *self, Object **args, int n)
+{
+    (void)ev, (void)args;
+    if (n <= 1) {
+        err_format("SystemError: %s() was called without its list", self->name);
+        return NULL;
+    }
+    return eval_list_method(NULL, self->name, args, n);
+}
+
 static Object *module_function(Eval *ev, const Builtin *self, Object **args, int n)
 {
     (void)ev;
@@ -93,6 +106,8 @@ static Builtin append_method = { STATIC_HEADER(&Builtin_Type), "method 'append' 
                                  append, NULL };
 static Builtin pop_method = { STATIC_HEADER(&Builtin_Type), "method 'pop' of 'list' objects",
                               pop, NULL };
+static Builtin append_alone = { STATIC_HEADER(&Builtin_Type), "append", too_many, NULL };
+static Builtin pop_alone = { STATIC_HEADER(&Builtin_Type), "pop", too_many, NULL };
 
 /* What a name means that no variable has. */
 static Object *load_builtin(const char *name)
@@ -112,8 +127,8 @@ static Object *import(const char *name)
 }
 
 /* o.name, for what eval_check() lets through: a module's function or a
-   list's method. */
-static Object *attribute(Object *o, const char *name)
+   list's method, which the caller passes the list to if with_self. */
+static Object *attribute(Object *o, const char *name, bool with_self)
 {
     static Builtin functions[NMODULE_FUNCTIONS];
     if (o->type == &Module_Type) {
@@ -127,9 +142,9 @@ static Object *attribute(Object *o, const char *name)
         }
     } else if (is_list(o)) {
         if (strcmp(name, "append") == 0)
-            return &append_method.base;
+            return with_self ? &append_method.base : &append_alone.base;
         if (strcmp(name, "pop") == 0)
-            return &pop_method.base;
+            return with_self ? &pop_method.base : &pop_alone.base;
     }
     err_format("AttributeError: '%s' object has no attribute '%s'", o->type->name, name);
     return NULL;
@@ -298,7 +313,7 @@ bool vm_run(Eval *ev, const Code *c, VmHook hook, void *hook_ctx)
             int64_t len;
             char *name = str_as_utf8(c->names[arg >> 1], &len, false);
             a = sp[-1];
-            v = attribute(a, name);
+            v = attribute(a, name, arg & ATTR_METHOD);
             free(name);
             if (!v)
                 goto error;

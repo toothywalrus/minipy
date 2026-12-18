@@ -1,0 +1,1 @@
+tests/run/err-append-many.py:3:1: error: TypeError: list.append() takes exactly one argument (30 given)

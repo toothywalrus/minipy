@@ -1,0 +1,1 @@
+tests/asm/err-empty.asm:1: error: the code ends without RETURN_VALUE

@@ -214,6 +214,23 @@ static bool stack_depths(const InstrSeq *s, int *depths, int *max, const char **
     return !*error;
 }
 
+/* Whether every jump goes the way its instruction can: JUMP_BACKWARD back,
+   all others forward. The compiler writes no other jump; the assembler's
+   input might. */
+static bool jumps_fit(const InstrSeq *s, const char **error, int *line)
+{
+    for (int i = 0; i < s->n; i++) {
+        const Instr *ins = &s->items[i];
+        if (is_jump(ins->op) && (s->labels[ins->arg] <= i) != (ins->op == JUMP_BACKWARD)) {
+            *line = ins->pos.lineno;
+            *error = ins->op == JUMP_BACKWARD ? "this jump can only go back"
+                                              : "this jump can only go forward";
+            return false;
+        }
+    }
+    return true;
+}
+
 /* How many units an argument needs: one, and one EXTENDED_ARG for each
    further byte. */
 static int units_for(unsigned arg)
@@ -257,7 +274,12 @@ bool assemble(Code *c, InstrSeq *in, const char **error, int *line)
     InstrSeq s = { 0 };
     lower(in, &s);
     int *depths = zeroed(s.n, sizeof *depths), *offsets = zeroed(s.n + 1, sizeof *offsets);
-    bool ok = stack_depths(&s, depths, &c->stacksize, error, line);
+    bool ok = s.n > 0;
+    if (!ok) {
+        *line = 1;
+        *error = "the code ends without RETURN_VALUE";
+    }
+    ok = ok && jumps_fit(&s, error, line) && stack_depths(&s, depths, &c->stacksize, error, line);
     if (ok) {
         find_offsets(&s, offsets);
         c->nunits = offsets[s.n];
